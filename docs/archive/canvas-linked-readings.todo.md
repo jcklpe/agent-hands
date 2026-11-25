@@ -1,14 +1,16 @@
 ---
-attention: live
+attention: historical
+status: closed
 reviewed: 2026-11-25
 ---
 # Canvas linked readings tasks
+Historical record. Closed 2026-11-25 under D8. Stable slug: `canvas-linked-readings`. Current operation belongs to [use-canvas](../../use-canvas/SKILL.md#links-in-an-export). Task states and instructions below are as they stood at closure. No successor spike is open.
+
 [Scope and choices](canvas-linked-readings.md). Opened 2026-11-25. Slug: `canvas-linked-readings`.
 
-## To Do
-- [ ] Decide whether to add the optional local-file check.
-
 ## Done
+- [x] Decide whether to add the optional local-file check.
+  - 2026-11-25: dropped. Not built; a new spike opens if the user wants it.
 - [x] The user checks that known readings appear with the right category, title and place.
   - 2026-11-25: reviewed one course's readings page, 71 links. Categories were right and every link was there; titles, weeks and typed addresses were not, and the user asked for all three to be fixed.
 - [x] Show a title for links that are bare addresses, keep the page's order and week headings, and list addresses typed as plain text. Added at the user's request, 2026-11-25.
