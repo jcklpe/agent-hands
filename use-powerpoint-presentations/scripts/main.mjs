@@ -7,6 +7,8 @@ import {startBridge, manifest} from './bridge.mjs';
 import {manifest as wordManifest} from '../../use-word-documents/scripts/bridge.mjs';
 import {cloudTarget, requireWrite, downloadShapes, downloadStartup, cloudResult} from './cloud.mjs';
 import {prepareAddin} from './bootstrap.mjs';
+import {KIND, verifyChangePlan} from './changes.mjs';
+import {applyChanges, inspectOutput, previewChanges, renderSlide, savedDeck, verifyPlanned} from './change-run.mjs';
 
 const emit = value => process.stdout.write(JSON.stringify(value, null, 2) + '\n');
 const help = setup => setup ? `powerpoint-browser init ALIAS --port PORT
@@ -16,22 +18,26 @@ powerpoint-browser configure ALIAS --drive DRIVE --item ITEM --execute
 The browser belongs only to Agent Hands. Login/configure are visible one-time setup.
 Prepare installs/opens the add-in and saves startup headlessly for one authorized document.
 Configure requires authorized add-in installation and saves automatic startup for the exact document.
-` : `powerpoint read ALIAS --drive DRIVE --item ITEM
+` : `powerpoint inspect ALIAS --drive DRIVE --item ITEM
+powerpoint render ALIAS --drive DRIVE --item ITEM --slide SLIDE_ID --out FILE.png
+powerpoint preview ALIAS --drive DRIVE --item ITEM --changes FILE.json
+powerpoint read ALIAS --drive DRIVE --item ITEM
 powerpoint preview ALIAS --drive DRIVE --item ITEM --slide SLIDE_ID --shape SHAPE_ID --find TEXT --replace TEXT
 powerpoint apply ALIAS --plan ID --hash SHA256 --execute
 powerpoint status ALIAS --plan ID
 powerpoint verify ALIAS --plan ID
-Read/preview/apply run headlessly in the tool-owned browser. Verify only downloads the cloud file.
+Inspect/render/read/preview/apply run headlessly in the tool-owned browser. Verify only downloads the cloud file.
 Apply requires the exact preview hash and files.write_enabled. No whole-file upload or mutation retries.
 `;
 function parse(argv, setup) {
   const parsed = parseArgs({args: argv, allowPositionals: true, strict: true, options: {
-    slide: {type:'string'}, shape: {type:'string'}, drive: {type: 'string'}, item: {type: 'string'}, find: {type: 'string'}, replace: {type: 'string'}, plan: {type: 'string'}, hash: {type: 'string'}, port: {type: 'string'}, execute: {type: 'boolean'}, help: {type: 'boolean'}
+    slide: {type:'string'}, shape: {type:'string'}, drive: {type: 'string'}, item: {type: 'string'}, find: {type: 'string'}, replace: {type: 'string'}, plan: {type: 'string'}, hash: {type: 'string'}, port: {type: 'string'}, changes: {type: 'string'}, out: {type: 'string'}, execute: {type: 'boolean'}, help: {type: 'boolean'}
   }});
   if (!parsed.positionals.length || parsed.values.help || parsed.positionals[0] === 'help') return null;
   const [command, alias, ...extra] = parsed.positionals;
-  const allowed = setup ? {init: ['port'], login: ['drive', 'item'], prepare: ['drive', 'item', 'execute'], configure: ['drive', 'item', 'execute']} : {read: ['drive', 'item'], preview: ['drive', 'item', 'slide', 'shape', 'find', 'replace'], apply: ['plan', 'hash', 'execute'], status: ['plan'], verify: ['plan']};
+  const allowed = setup ? {init: ['port'], login: ['drive', 'item'], prepare: ['drive', 'item', 'execute'], configure: ['drive', 'item', 'execute']} : {inspect: ['drive', 'item'], render: ['drive', 'item', 'slide', 'out'], read: ['drive', 'item'], preview: ['drive', 'item', 'slide', 'shape', 'find', 'replace', 'changes'], apply: ['plan', 'hash', 'execute'], status: ['plan'], verify: ['plan']};
   if (!allowed[command] || extra.length || Object.keys(parsed.values).some(key => !allowed[command].includes(key))) fail('invalid_arguments', 'Unsupported command or option; use --help.');
+  if (parsed.values.changes !== undefined && ['slide', 'shape', 'find', 'replace'].some(key => parsed.values[key] !== undefined)) fail('invalid_arguments', 'Use --changes alone, or --slide, --shape, --find and --replace.');
   return {command, alias: aliasName(alias), options: parsed.values};
 }
 export async function main(argv, setup = false) {
@@ -67,7 +73,7 @@ export async function main(argv, setup = false) {
       files = operationFiles(account, options.plan);
       plan = readJSON(files.plan);
       if (plan.id !== options.plan) fail('preview_mismatch', 'The operation identity does not match its stored filename.');
-      verifyPlan(plan, command === 'apply' ? options.hash : plan.hash);
+      (plan.kind === KIND ? verifyChangePlan : verifyPlan)(plan, command === 'apply' ? options.hash : plan.hash);
       if (plan.target.alias !== alias) fail('account_mismatch', 'Preview belongs to a different account alias.');
       if (command === 'status') {
         emit(fs.existsSync(files.journal) ? readJSON(files.journal) : {status: 'not_dispatched', operation: plan.id}); return;
@@ -76,6 +82,11 @@ export async function main(argv, setup = false) {
       if (command === 'apply' && fs.existsSync(files.journal)) fail('already_dispatched', 'A dispatch record already exists. Use verify; this operation will not be sent again.');
       ({target, profile} = await cloudTarget(alias, identifier(plan.target.drive), identifier(plan.target.item)));
       if (target.origin !== plan.target.origin || target.guid !== plan.target.guid || target.pathname !== plan.target.pathname || target.canonicalPath !== plan.target.canonicalPath) fail('target_mismatch', 'The target identity changed after preview. Make a new preview.');
+      if (command === 'verify' && plan.kind === KIND) {
+        const checked = await verifyPlanned(account, target, plan, files.journal);
+        emit(checked); if (checked.status !== 'cloud_changes_verified') process.exitCode = 1;
+        return;
+      }
       if (command === 'verify') {
         const state = cloudResult(await downloadShapes(account, target), plan.edit);
         emit({status: state, operation: plan.id, dispatch: fs.existsSync(files.journal) ? readJSON(files.journal).status : 'not_dispatched', replayAllowed: false});
@@ -112,6 +123,15 @@ export async function main(argv, setup = false) {
       }
       emit({status: persisted ? 'document_prepared' : 'startup_cloud_unverified', preparation, cloudStartupVerified: persisted, startupChanged: true, contentEditSent: false});
       if (!persisted) process.exitCode = 1;
+      return;
+    }
+    if (command === 'inspect') { emit(await inspectOutput(bridge, account, target)); return; }
+    if (command === 'render') { emit(await renderSlide(bridge, options.slide, options.out)); return; }
+    if (command === 'preview' && options.changes !== undefined) { emit(await previewChanges(bridge, account, target, options.changes)); return; }
+    if (command === 'apply' && plan.kind === KIND) {
+      dispatchFile = files.journal; activePlan = plan;
+      const final = await applyChanges({bridge, plan, files, saved: () => savedDeck(account, target), confirmIdentity: () => browserIdentity(browser.context, target, profile)});
+      emit(final); if (final.status !== 'cloud_changes_verified') process.exitCode = 1;
       return;
     }
     const read = await bridge.command('read');

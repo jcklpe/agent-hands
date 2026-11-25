@@ -87,7 +87,7 @@ export async function startBridge(account, target) {
       if (request.method !== 'POST' || route !== 'report') return reply(404, {});
       let bytes = 0;
       const chunks = [];
-      for await (const data of request) { bytes += data.length; if (bytes > 1_500_000) return reply(413, {}); chunks.push(data); }
+      for await (const data of request) { bytes += data.length; if (bytes > (pending?.large ? 30_000_000 : 1_500_000)) return reply(413, {}); chunks.push(data); }
       const report = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (report.id === 'ready') {
         if (report.host !== 'PowerPoint' || report.platform !== 'OfficeOnline' || !sameDocument(report.url, target)) return reply(409, {});
@@ -108,9 +108,9 @@ export async function startBridge(account, target) {
       if (!ready) fail('addin_setup_required', 'No verified PowerPoint add-in session started. For an authorized edit, run powerpoint-browser prepare --execute; otherwise report the setup requirement.');
       return ready;
     },
-    async command(action, data = {}, beforeDispatch, timeout = 60_000) {
+    async command(action, data = {}, beforeDispatch, timeout = 60_000, large = false) {
       if (pending) fail('bridge_busy', 'Only one command may be active.');
-      pending = {job: {id: randomUUID(), action, ...data}, beforeDispatch, sent: false};
+      pending = {job: {id: randomUUID(), action, ...data}, beforeDispatch, sent: false, large};
       try {
         const deadline = Date.now() + timeout;
         while (!pending.result && !closed && Date.now() < deadline) await sleep(200);

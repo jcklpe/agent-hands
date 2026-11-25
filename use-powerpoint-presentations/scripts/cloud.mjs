@@ -20,7 +20,7 @@ export async function cloudTarget(alias, drive, item) {
   const parent = meta.parentReference?.id ? await provider('use-microsoft-files/scripts/files', ['meta',alias,meta.parentReference.id,'--drive',drive,'--json']) : undefined;
   return {profile, target:targetFromMetadata(alias,drive,item,meta,parent)};
 }
-function parts(bytes, selected) {
+export function parts(bytes, selected) {
   if (bytes.length > 20_000_000) fail('presentation_too_large', 'Downloaded PPTX exceeds 20 MB.');
   let total=0, count=0; const seen=new Set();
   return unzipSync(new Uint8Array(bytes), {filter(entry) {
@@ -32,21 +32,21 @@ function parts(bytes, selected) {
   }});
 }
 const parser = new XMLParser({preserveOrder:true, ignoreAttributes:false, trimValues:false, parseTagValue:false, processEntities:true});
-function xml(bytes) {
+export function xml(bytes) {
   if (!bytes) fail('invalid_pptx','A required presentation part is missing.');
   const text=strFromU8(bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(text) || XMLValidator.validate(text)!==true) fail('invalid_pptx','Unsupported presentation XML.');
   return parser.parse(text);
 }
-const nodes=(list,key)=>list.filter(n=>Object.hasOwn(n,key));
-const one=(list,key)=>{const found=nodes(list,key);if(found.length!==1)fail('invalid_pptx','Missing or ambiguous presentation structure.');return found[0];};
-const attrs=node=>node[':@']||{};
-const has=(list,names)=>list.some(n=>Object.entries(n).some(([k,v])=>names.includes(k)||Array.isArray(v)&&has(v,names)));
-function resolvePart(base, target) {
+export const nodes=(list,key)=>list.filter(n=>Object.hasOwn(n,key));
+export const one=(list,key)=>{const found=nodes(list,key);if(found.length!==1)fail('invalid_pptx','Missing or ambiguous presentation structure.');return found[0];};
+export const attrs=node=>node[':@']||{};
+export const has=(list,names)=>list.some(n=>Object.entries(n).some(([k,v])=>names.includes(k)||Array.isArray(v)&&has(v,names)));
+export function resolvePart(base, target) {
   if (typeof target!=='string' || target.includes('\\') || target.includes('?') || target.includes('#')) fail('invalid_pptx','Unsupported package relationship.');
   return path.posix.resolve('/',base,target).slice(1);
 }
-function rels(data) { return nodes(one(xml(data),'Relationships').Relationships,'Relationship').map(attrs); }
+export function rels(data) { return nodes(one(xml(data),'Relationships').Relationships,'Relationship').map(attrs); }
 const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
 export function pptxShapes(bytes) {
   const entries=parts(bytes,name=>name==='ppt/presentation.xml'||name==='ppt/_rels/presentation.xml.rels'||/^ppt\/slides\/slide[^/]*\.xml$/.test(name));
@@ -106,7 +106,7 @@ export function pptxStartup(bytes, addinId) {
   const panes=nodes(one(xml(entries['ppt/webextensions/taskpanes.xml']),'wetp:taskpanes')['wetp:taskpanes'],'wetp:taskpane');
   return roots.length===1&&references.length===1&&panes.filter(p=>nodes(p['wetp:taskpane'],'wetp:webextensionref').some(n=>attrs(n)['@_r:id']===references[0]['@_Id'])).length===1;
 }
-async function download(account,target,inspect) {
+export async function download(account,target,inspect) {
   const dir=privateTempDir('agent-hands-powerpoint-readback-');
   try {const file=path.join(dir,'readback.pptx');await provider('use-microsoft-files/scripts/files',['download',target.alias,target.item,'--drive',target.drive,'--out',file],false);return inspect(fs.readFileSync(file));}
   finally {fs.rmSync(dir,{recursive:true,force:true});}
