@@ -1,8 +1,12 @@
 ---
-attention: live
+attention: historical
+status: closed
+reviewed: 2026-11-25
 tags: [word, cli, coauthoring, work-log]
 ---
 # Word tail separation work log
+Historical record. Closed 2026-11-25 under D10. Stable slug: `word-tail-separation`. Current operation belongs to [use-word-documents](../../use-word-documents/SKILL.md). Task states and instructions below are as they stood at closure. No successor spike is open.
+
 [Concept](word-tail-separation.md).
 
 - [x] W1 Implement exact tail/prefix validation, HTTPS link bounds and complete cloud paragraph extraction; refuse comments, revisions and unsupported body structures.
