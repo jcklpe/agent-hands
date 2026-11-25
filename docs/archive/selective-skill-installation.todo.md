@@ -3,7 +3,7 @@ attention: historical
 ---
 # Selective global skill installation — Tasks
 
-Historical record. Closed 2026-11-17. Slug: `selective-skill-installation`. Current installation and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md); Windows/Linux validation is [parked until relevant](../scratch/skill-installation-windows-linux-validation.md).
+Historical record. Closed 2026-11-17. Slug: `selective-skill-installation`. Current installation and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md); Windows/Linux validation is [parked until relevant](skill-installation-windows-linux-validation.md).
 Opened: 2026-10-26. Slug: `selective-skill-installation`. [Concept](selective-skill-installation.md).
 
 ## To Do
@@ -29,7 +29,7 @@ Run `python3 setup-agent-hands/tests/test_skill_links.py` for the synthetic suit
 No live link was created or repaired for this feature. Future explicit repairs save old links and `recovery.json` beside the selected discovery root; maintained recovery instructions live in [the link procedure](../../setup-agent-hands/references/global-skill-links.md). Source recovery uses scoped local Git history. No pushes or credential changes occurred.
 
 ## Remaining client/platform verification
-Windows/Linux linker and client checks are [parked until relevant](../scratch/skill-installation-windows-linux-validation.md) at the user's explicit direction. Current macOS acceptance rests on ordinary Codex/Claude use, the user's precedence confirmation and synthetic filesystem tests; fresh-machine onboarding is not claimed. Provider onboarding remains with the setup/use scope, and missing runtime/tool provisioning remains [captured separately](../scratch/agent-hands-cli-tool-provisioning.md).
+Windows/Linux linker and client checks are [parked until relevant](skill-installation-windows-linux-validation.md) at the user's explicit direction. Current macOS acceptance rests on ordinary Codex/Claude use, the user's precedence confirmation and synthetic filesystem tests; fresh-machine onboarding is not claimed. Provider onboarding remains with the setup/use scope, and missing runtime/tool provisioning remains [captured separately](../scratch/agent-hands-cli-tool-provisioning.md).
 
 ## Closure — 2026-11-17
 The user authorized closure after the macOS acceptance checks passed. Maintained installation, conflict and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md) and service-owned setup entrypoints. No provider access, credential changes or new installation is needed for closure. The user approved the complete archival commit wording and this pair is archived.

@@ -5,7 +5,7 @@ tags: [microsoft, word, coauthoring, files]
 ---
 
 # Cloud Word editing tasks
-Historical record. Closed 2026-11-16. Stable slug: `live-word-editing`. The bounded macOS implementation is accepted; current behavior and security limits belong to [Word Documents](../../use-word-documents/SKILL.md) and [Word browser setup](../../setup-microsoft-services/references/word-browser.md). [Sustained-use reliability](../active-spikes/word-runtime-reliability.md) continues separately; [Windows/Linux validation](../scratch/word-windows-linux-validation.md) is parked until relevant.
+Historical record. Closed 2026-11-16. Stable slug: `live-word-editing`. The bounded macOS implementation is accepted; current behavior and security limits belong to [Word Documents](../../use-word-documents/SKILL.md) and [Word browser setup](../../setup-microsoft-services/references/word-browser.md). [Sustained-use reliability](word-runtime-reliability.md) continues separately; [Windows/Linux validation](word-windows-linux-validation.md) is parked until relevant.
 Opened: 2026-10-28. Slug: `live-word-editing`. [Concept and evidence](live-word-editing.md).
 
 ## Background and scope
@@ -31,7 +31,7 @@ A native macOS Word 16.115 experiment successfully edited and saved the disposab
 ## Follow-up disposition
 No implementation or manual acceptance item remains in this macOS closure. The remaining validation items are transferred rather than marked as tested:
 - Sustained-use, tenant-triggered expiry, additional interruption timings and certificate/recovery maintenance: [reliability tasks](../active-spikes/word-runtime-reliability.todo.md), including the original open item wording.
-- Fresh Linux/Windows onboarding and platform differences: [parked validation note](../scratch/word-windows-linux-validation.md), preserving the original item and its limits. Revisit only when relevant.
+- Fresh Linux/Windows onboarding and platform differences: [parked validation note](word-windows-linux-validation.md), preserving the original item and its limits. Revisit only when relevant.
 
 ## Deferred alternatives
 Direct MS-FSSHTTP authentication and merge-engine work remain a separate investigation if the selected web route fails a tenant gate. No new application registration or consent is authorized. Safer Graph replacement remains a separate fallback and does not meet concurrent Word editing.

@@ -3,7 +3,7 @@ attention: historical
 ---
 # Selective global skill installation
 
-Historical record. Closed 2026-11-17. Slug: `selective-skill-installation`. Current installation and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md); Windows/Linux validation is [parked until relevant](../scratch/skill-installation-windows-linux-validation.md).
+Historical record. Closed 2026-11-17. Slug: `selective-skill-installation`. Current installation and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md); Windows/Linux validation is [parked until relevant](skill-installation-windows-linux-validation.md).
 Opened: 2026-10-26. Slug: `selective-skill-installation`.
 
 ## Scope
@@ -19,4 +19,4 @@ Preflight the entire selection. Existing correct links are unchanged; files, dir
 ## Verification and boundaries
 Synthetic tests use temporary client roots: preview, exact selection, repeat, multiple clients, conflicts, missing sources, allowed repair, partial errors, paths with spaces and invocation from Bash/Zsh. The containing installer loses only Agent Hands calls while Project Workflows/general instructions remain intact. Private metadata and concurrent work are preserved.
 
-MacOS acceptance is complete: the user confirmed installed skills in Codex and Claude Code and project-local-over-global selection during ordinary use on 2026-11-17. All 17 current synthetic linker tests pass. Fresh-machine onboarding is not claimed. Windows/Linux checks are [parked until relevant](../scratch/skill-installation-windows-linux-validation.md), as explicitly requested; they do not block closure. Maintained usage and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md). Closure and archival wording were approved on 2026-11-17; no push was authorized.
+MacOS acceptance is complete: the user confirmed installed skills in Codex and Claude Code and project-local-over-global selection during ordinary use on 2026-11-17. All 17 current synthetic linker tests pass. Fresh-machine onboarding is not claimed. Windows/Linux checks are [parked until relevant](skill-installation-windows-linux-validation.md), as explicitly requested; they do not block closure. Maintained usage and recovery guidance lives in [Optional global skill links](../../setup-agent-hands/references/global-skill-links.md). Closure and archival wording were approved on 2026-11-17; no push was authorized.

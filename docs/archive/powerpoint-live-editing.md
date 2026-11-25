@@ -6,7 +6,7 @@ tags: [microsoft, powerpoint, coauthoring]
 # Headless PowerPoint live editing
 Opened: 2026-11-16. Slug: `powerpoint-live-editing`. Closed: 2026-11-17.
 
-Historical record. Current commands and safeguards belong to [PowerPoint Presentations](../../use-powerpoint-presentations/SKILL.md) and [provider setup](../../setup-microsoft-services/references/powerpoint-browser.md). Deferred validation is [tracked separately](../scratch/powerpoint-validation.md).
+Historical record. Current commands and safeguards belong to [PowerPoint Presentations](../../use-powerpoint-presentations/SKILL.md) and [provider setup](../../setup-microsoft-services/references/powerpoint-browser.md). Deferred validation is [tracked separately](powerpoint-validation.md).
 
 ## Goal and authorized scope
 Test reading and changing a disposable cloud presentation through an owned headless browser while another browser session has the presentation open. Reuse the accepted Word approach where it fits, preserve ordinary Chrome and its tabs, and independently verify that edits reach OneDrive. The user authorized promoting the verified probe into a reusable macOS-focused PowerPoint tool with automatic add-in setup and Word-equivalent safeguards. Live validation remains limited to disposable synthetic presentations using existing delegated access. Broader consent, edits to real work presentations and a standing worker are outside this implementation task. Closure and a scoped public push were authorized on 2026-11-17.

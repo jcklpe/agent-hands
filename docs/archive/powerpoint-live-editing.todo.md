@@ -6,7 +6,7 @@ tags: [microsoft, powerpoint, coauthoring]
 # Headless PowerPoint live editing tasks
 Opened: 2026-11-16. Slug: `powerpoint-live-editing`. Closed: 2026-11-17.
 
-Historical record. Current commands and safeguards belong to [PowerPoint Presentations](../../use-powerpoint-presentations/SKILL.md) and [provider setup](../../setup-microsoft-services/references/powerpoint-browser.md). Deferred validation is [tracked separately](../scratch/powerpoint-validation.md). [Scope](powerpoint-live-editing.md).
+Historical record. Current commands and safeguards belong to [PowerPoint Presentations](../../use-powerpoint-presentations/SKILL.md) and [provider setup](../../setup-microsoft-services/references/powerpoint-browser.md). Deferred validation is [tracked separately](powerpoint-validation.md). [Scope](powerpoint-live-editing.md).
 
 ## Current state
 The reusable [PowerPoint capability](../../use-powerpoint-presentations/SKILL.md) and [provider setup](../../setup-microsoft-services/references/powerpoint-browser.md) are implemented for macOS. Headless read/preview/apply, automatic per-presentation add-in setup, independent startup/text verification and cloud-only reconciliation reuse Word's owned-profile lifecycle and native credential protection. Word runtime source remains unchanged.
@@ -16,7 +16,7 @@ The packaged route passed on an exporter-built, two-slide synthetic presentation
 Seventeen PowerPoint tests, nine unchanged Word unit/bridge regressions, seventeen skill-link checks and four skill validators pass. The scoped public source/metadata scan found no real account identifiers, private paths or credential material. Private state remains ignored and untracked. Transient test builders, renderings, page diagnostics, manifests and upload receipts were deleted; active operation journals and a small private reconciliation bundle remain. The disposable cloud presentations remain available; no deletion capability was invoked. No normal Chrome tabs were inspected or operated, no authentication cache was copied, and the user authorized closure and a scoped public push on 2026-11-17.
 
 ## Deferred work
-- Sustained use, PowerPoint-specific lost-acknowledgment/MFA renewal, broader tenant acceptance and complex decks remain future validation in [the retained follow-up](../scratch/powerpoint-validation.md). Windows/Linux stay deferred. No required implementation work remains in this bounded macOS spike.
+- Sustained use, PowerPoint-specific lost-acknowledgment/MFA renewal, broader tenant acceptance and complex decks remain future validation in [the retained follow-up](powerpoint-validation.md). Windows/Linux stay deferred. No required implementation work remains in this bounded macOS spike.
 
 ## Done
 - [x] Package bounded multi-slide text reads and exact slide/shape substring edits, with Word-equivalent account, preview, cloud-baseline and single-dispatch guards.

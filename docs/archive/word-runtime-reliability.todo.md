@@ -22,7 +22,7 @@ The user accepted closure with the following original items retained as limits a
 - [ ] Record setup UI or tenant-gate failures encountered during authorized use, with sanitized reproduction steps and a bounded remedy. Do not broaden consent or fall back to normal Chrome or whole-file replacement.
 
 ## Deferred
-Windows/Linux onboarding is [parked](../scratch/word-windows-linux-validation.md), to resume when a concrete platform need and test environment exist. Different-user tenant deployment and complex Word structures remain outside the accepted macOS fixture coverage.
+Windows/Linux onboarding is [parked](word-windows-linux-validation.md), to resume when a concrete platform need and test environment exist. Different-user tenant deployment and complex Word structures remain outside the accepted macOS fixture coverage.
 
 ## Done
 - [x] Add read-only `recovery-status` diagnosis for locked owned profiles. It distinguishes running/missing/unknown controller state, reports singleton marker names and explicitly leaves browser shutdown unproved. It never removes locks, resolves browser marker targets, kills processes or edits journals. Synthetic checks cover live, missing and permission-denied controllers, preserved state and invalid-lock refusal.
