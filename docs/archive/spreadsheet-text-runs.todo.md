@@ -1,7 +1,11 @@
 ---
-attention: live
+attention: historical
+status: closed
+reviewed: 2026-11-25
 ---
 # Spreadsheet text runs tasks
+Historical record. Closed 2026-11-25 under D11. Stable slug: `spreadsheet-text-runs`. Current operation belongs to [the Excel live guide](../../use-excel-workbooks/live/README.md). Task states and instructions below are as they stood at closure. No successor spike is open.
+
 ## Remaining validation
 - Additional tenants, native desktop Excel acceptance and Windows/Linux remain outside the macOS web tests.
 ## Done

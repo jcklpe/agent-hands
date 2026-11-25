@@ -3,9 +3,9 @@ Use this file as a short map; detailed reasoning and task state belong in the re
 
 ## Active
 - Google Sheets and Slides reading (slug `google-sheets-slides-reading`, opened 2026-11-25): spreadsheet structure, formulas and formats, and a read-only Slides capability. Built, tested and partly checked live; formulas, charts and tables remain to be read live. [Scope](docs/active-spikes/google-sheets-slides-reading.md); [tasks](docs/active-spikes/google-sheets-slides-reading.todo.md).
-- Spreadsheet text runs: Office.js adapter, Nextcloud Office local prototype and GridCraft preservation evaluation. [Tasks](docs/active-spikes/spreadsheet-text-runs.todo.md).
 
 ## Recently completed
+- Spreadsheet text runs (closed 2026-11-25): experimental Excel adapter for mixed text colors, layout and reference repair, checked from fresh downloads on macOS with Excel for the web. Nextcloud Office and GridCraft were evaluated; neither is selected for shared review files. [History](docs/archive/spreadsheet-text-runs.md); [checks](docs/archive/spreadsheet-text-runs.todo.md).
 - Word tail separation (closed 2026-11-25): split a reviewed tail from an open Word document and edit reviewed paragraphs, formatting and links through coauthoring, with independent saved verification. Simultaneous edits to one paragraph are not protected. [History](docs/archive/word-tail-separation.md); [checks](docs/archive/word-tail-separation.todo.md).
 - Microsoft Forms authoring (closed 2026-11-25): create and verify closed Forms drafts from a reviewed specification in the owned Office browser. One authorized existing empty draft was filled and read back live; creating a new form has not run live. [History](docs/archive/microsoft-forms.md); [checks](docs/archive/microsoft-forms.todo.md).
 - Canvas linked readings (closed 2026-11-25): list an export's links in page order under its headings, with nearby titles and typed addresses, separating Canvas files from readings elsewhere. Reviewed on a known course; matching local files to readings is not built. [History](docs/archive/canvas-linked-readings.md); [checks](docs/archive/canvas-linked-readings.todo.md).
