@@ -28,7 +28,7 @@ Verification independently reopens the editor and compares wording, options/orde
 ## Bounds
 Only closed drafts are supported. No submissions, invitations, distribution, response export, ownership transfer, sharing/access changes or deletion. Respondent eligibility is retained from the existing tenant default, not selected by this tool. Confirm ownership and respondent access before launch. Authentication, localized or changed controls, profile contention and ambiguous state stop execution. Do not attach to normal browser profiles, bypass tenant restrictions, reset journals or inspect tokens.
 
-The English editor on macOS was exercised against an authorized existing empty draft: 21 fields, 11 answer destinations, fresh-session readback and closed collection. Native new-draft creation is implemented but not live accepted; broader tenants/platforms and every recovery case remain unverified. [Implementation and evidence](../docs/active-spikes/microsoft-forms.todo.md).
+The English editor on macOS was exercised against an authorized existing empty draft: 21 fields, 11 answer destinations, fresh-session readback and closed collection. Native new-draft creation is implemented but not live accepted; broader tenants/platforms and every recovery case remain unverified. [Implementation and evidence](../docs/archive/microsoft-forms.todo.md).
 
 ## Local checks
 ```sh

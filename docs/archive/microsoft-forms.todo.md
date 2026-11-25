@@ -1,8 +1,12 @@
 ---
-attention: live
+attention: historical
+status: closed
+reviewed: 2026-11-25
 tags: [microsoft, forms, cli, work-log]
 ---
 # Microsoft Forms authoring work log
+Historical record. Closed 2026-11-25 under D9. Stable slug: `microsoft-forms`. Current operation belongs to [use-microsoft-forms](../../use-microsoft-forms/SKILL.md). Task states and instructions below are as they stood at closure. No successor spike is open.
+
 [Concept and boundaries](microsoft-forms.md).
 
 ## Done

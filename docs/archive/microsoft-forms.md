@@ -1,8 +1,12 @@
 ---
-attention: live
+attention: historical
+status: closed
+reviewed: 2026-11-25
 tags: [microsoft, forms, cli]
 ---
 # Microsoft Forms authoring
+Historical record. Closed 2026-11-25 under D9. Stable slug: `microsoft-forms`. Current operation belongs to [use-microsoft-forms](../../use-microsoft-forms/SKILL.md). Task states and instructions below are as they stood at closure. No successor spike is open.
+
 Add a bounded CLI for creating and verifying a Microsoft Form from a reviewed specification. The user authorized a browser-backed implementation using an owned headless Microsoft session. Normal browser profiles and tabs are outside the capability. The user-specific form content belongs outside this public repository.
 
 Microsoft's documented Forms connector exposes form/response detail reads and a response trigger, not authoring. The Graph Forms resources concern administrative settings. Do not invent Graph endpoints or use extracted cookies or tokens to call undocumented APIs. Use the actual Forms editor and observed controls through the provider-owned browser session.
