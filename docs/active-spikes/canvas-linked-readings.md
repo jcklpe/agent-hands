@@ -1,6 +1,6 @@
 ---
 attention: live
-status: implemented-offline
+status: ready-to-close
 reviewed: 2026-11-25
 ---
 # Canvas linked-reading discovery and handoff
@@ -8,6 +8,8 @@ reviewed: 2026-11-25
 
 ## What is built
 `links` lists every link in the pages, syllabus, assignments, announcements, discussions, calendar events and modules of an export that already exists, and says which are Canvas files, which are other Canvas content and which leave Canvas. It reads the export only, so export format and determinism are untouched and no account, token or network is needed. `--elsewhere` keeps the links that leave Canvas, which are the readings an export cannot hold. [Use Canvas](../../use-canvas/SKILL.md#links-in-an-export) documents it.
+
+A known course's readings page showed what a first version missed: most links there were bare addresses with the title beside or above them, the alphabetical order dropped the weeks, and a few readings were typed as plain text. Links now keep the page's order and headings, carry the text beside or above them, and include typed addresses. Text above a link is taken only under the same heading, and never from a neighbouring list item, another table row or a line that has its own titled link, so an unsure link keeps no text rather than a wrong one.
 
 Not built: matching a local file to an assigned reading. It would need a PDF reader and rules for what counts as the right chapter, so it waits for the user to want it.
 
