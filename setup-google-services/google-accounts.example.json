@@ -26,6 +26,9 @@
         "enabled": false,
         "row_limit": 200
       },
+      "slides": {
+        "enabled": false
+      },
       "calendar": {
         "enabled": false,
         "write_enabled": false,

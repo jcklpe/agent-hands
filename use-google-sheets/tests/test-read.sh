@@ -43,3 +43,31 @@ if FAIL_VALUES=1 _google_sheets_read example synthetic-sheet > "$WORK/failed"; t
 for residual in "$WORK/temp"/google-sheets.*; do [ ! -e "$residual" ] || exit 1; done
 if _google_sheets_read example 'https://example.com/wrong' > /dev/null 2>&1; then exit 1; fi
 printf '%s\n' 'Sheets fixtures, range routing, failed-read handling, scopes, and cleanup passed'
+: > "$WORK/requests"
+_google_get_file() {
+    printf '%s\n' "$@" >> "$WORK/requests"
+    [ "${FAIL_VALUES:-0}" = 0 ] || return 1
+    case "$3 $*" in
+        *meta.json*) cat "$GOOGLE_SHEETS_DIR/tests/fixtures/sheet-meta.json" > "$3" ;;
+        *rowData*) cat "$GOOGLE_SHEETS_DIR/tests/fixtures/sheet-cells.json" > "$3" ;;
+        *) cat "$GOOGLE_SHEETS_DIR/tests/fixtures/sheet-structure.json" > "$3" ;;
+    esac
+}
+_google_sheets_inspect example https://docs.google.com/spreadsheets/d/synthetic-sheet/edit | grep -F '# Google Sheet structure - Example budget' >/dev/null
+if grep -E 'rowData|editors|email' "$WORK/requests"; then exit 1; fi
+: > "$WORK/requests"
+_google_sheets_cells example synthetic-sheet > "$WORK/result"
+grep -Fx "ranges='People'!A1:Z200" "$WORK/requests" >/dev/null
+grep -F "Range: \`'People'!A1:Z200\`" "$WORK/result" >/dev/null
+: > "$WORK/requests"
+_google_sheets_cells example synthetic-sheet --range "'Budget'!B3:C6" --limit 1 --json | jq -e '.cells_shown == 1 and .cells_with_content == 6' >/dev/null
+[ "$(grep -c '^https://sheets.googleapis.com/v4/spreadsheets/synthetic-sheet$' "$WORK/requests")" = 1 ]
+: > "$WORK/requests"
+if _google_sheets_inspect example synthetic-sheet --range A1 >/dev/null 2>&1; then exit 1; fi
+if _google_sheets_cells example synthetic-sheet --limit none >/dev/null 2>&1; then exit 1; fi
+if _google_sheets_cells example 'https://example.com/wrong' >/dev/null 2>&1; then exit 1; fi
+[ ! -s "$WORK/requests" ]
+if FAIL_VALUES=1 _google_sheets_cells example synthetic-sheet > "$WORK/failed" 2>/dev/null; then exit 1; fi
+[ ! -s "$WORK/failed" ]
+for residual in "$WORK/temp"/google-sheets.*; do [ ! -e "$residual" ] || exit 1; done
+printf '%s\n' 'Sheets structure and cell routing, refusals and cleanup passed'

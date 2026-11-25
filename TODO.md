@@ -2,6 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
+- Google Sheets and Slides reading (slug `google-sheets-slides-reading`, opened 2026-11-25): spreadsheet structure, formulas and formats, and a read-only Slides capability. Built, tested and partly checked live; formulas, charts and tables remain to be read live. [Scope](docs/active-spikes/google-sheets-slides-reading.md); [tasks](docs/active-spikes/google-sheets-slides-reading.todo.md).
 - Canvas linked readings (slug `canvas-linked-readings`, opened 2026-11-25): offline list of an export's links in page order, with headings and nearby titles, separating Canvas files from readings elsewhere. Built, reviewed on a known course and corrected; ready to close. [Scope](docs/active-spikes/canvas-linked-readings.md); [tasks](docs/active-spikes/canvas-linked-readings.todo.md).
 - Spreadsheet text runs: Office.js adapter, Nextcloud Office local prototype and GridCraft preservation evaluation. [Tasks](docs/active-spikes/spreadsheet-text-runs.todo.md).
 - Microsoft Forms authoring and Word tail separation (2026-11-24): bounded owned-browser CLI implementation and authorized live verification. [Forms](docs/active-spikes/microsoft-forms.todo.md); [Word](docs/active-spikes/word-tail-separation.todo.md).

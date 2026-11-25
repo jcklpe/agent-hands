@@ -166,6 +166,9 @@ _google_account_scopes() {
         ,(if (($account.sheets.enabled // false) == true) then
           "https://www.googleapis.com/auth/spreadsheets.readonly"
         else empty end)
+        ,(if (($account.slides.enabled // false) == true) then
+          "https://www.googleapis.com/auth/presentations.readonly"
+        else empty end)
       ] | unique | .[]
     ' "$(_google_accounts_path)"
 }
@@ -248,6 +251,19 @@ _google_get_url() {
         "$@"
 }
 
+##- GET one JSON response into a private file, at most 50 MB; a failure names only Google's status and reason, never the response.
+_google_get_file() {
+    local alias="$1" url="$2" output="$3" token code reason
+    shift 3
+    token="$(_google_access_token "$alias")" || return 1
+    code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS --config - --get "$url" --max-filesize 50000000 --output "$output" --write-out '%{http_code}' "$@")" || { rm -f "$output"; _google_error 'The Google request failed or its response was too large; narrow the request'; return 1; }
+    if [ "$code" != 200 ]; then
+        reason="$(jq -r '[.error.status, .error.details[]?.reason] | map(select(type == "string" and test("^[A-Z][A-Z_]*$"))) | unique | join(", ")' "$output" 2>/dev/null)" || reason=''
+        rm -f "$output"
+        _google_error "Google returned HTTP ${code}${reason:+ ($reason)}; see setup-google-services/references/account-access.md#runtime-diagnostics"
+        return 1
+    fi
+}
 
 _google_config_dir() {
     if [ -n "${GOOGLE_CONFIG_DIR:-}" ]; then printf '%s\n' "$GOOGLE_CONFIG_DIR"

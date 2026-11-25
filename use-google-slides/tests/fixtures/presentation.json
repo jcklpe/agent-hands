@@ -1,0 +1,34 @@
+{
+  "presentationId": "synthetic-deck", "title": "Example deck", "locale": "en",
+  "pageSize": {"width": {"magnitude": 9144000, "unit": "EMU"}, "height": {"magnitude": 5143500, "unit": "EMU"}},
+  "layouts": [{"objectId": "layout1", "layoutProperties": {"displayName": "Title and body"}}],
+  "slides": [
+    {"objectId": "s1", "slideProperties": {"layoutObjectId": "layout1", "notesPage": {"notesProperties": {"speakerNotesObjectId": "n1"}, "pageElements": [{"objectId": "thumb"}, {"objectId": "n1", "shape": {"text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "Say hello first.\n"}}]}}}]}},
+     "pageElements": [
+       {"objectId": "body", "size": {"width": {"magnitude": 3000000, "unit": "EMU"}, "height": {"magnitude": 3000000, "unit": "EMU"}}, "transform": {"scaleX": 1, "scaleY": 1, "translateX": 254000, "translateY": 1270000, "unit": "EMU"},
+        "shape": {"shapeType": "TEXT_BOX", "placeholder": {"type": "BODY"}, "text": {"textElements": [
+          {"paragraphMarker": {"bullet": {"listId": "l", "glyph": "●"}}}, {"textRun": {"content": "Read the ", "style": {}}}, {"textRun": {"content": "guide", "style": {"bold": true, "link": {"url": "https://example.com/guide"}}}}, {"textRun": {"content": " today\n", "style": {}}},
+          {"paragraphMarker": {"bullet": {"listId": "l", "nestingLevel": 1}}}, {"textRun": {"content": "then see ", "style": {}}}, {"textRun": {"content": "the table\n", "style": {"link": {"pageObjectId": "s2"}}}},
+          {"paragraphMarker": {}}, {"textRun": {"content": "One\u000bline below\n"}}]}}},
+       {"objectId": "title", "size": {"width": {"magnitude": 3000000, "unit": "EMU"}, "height": {"magnitude": 500000, "unit": "EMU"}}, "transform": {"scaleX": 1, "scaleY": 1, "translateX": 254000, "translateY": 2540000, "unit": "EMU"},
+        "shape": {"shapeType": "TEXT_BOX", "placeholder": {"type": "TITLE"}, "text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "Welcome\n"}}]}}},
+       {"objectId": "image", "title": "Logo", "description": "A round mark", "size": {"width": {"magnitude": 100, "unit": "PT"}, "height": {"magnitude": 50, "unit": "PT"}}, "transform": {"scaleX": 0, "shearX": -1, "shearY": 1, "scaleY": 0, "translateX": 400, "translateY": 10, "unit": "PT"}, "image": {"contentUrl": "https://temporary.example/secret-content", "sourceUrl": "https://origin.example/private?key=secret"}},
+       {"objectId": "rule", "size": {"width": {"magnitude": 10, "unit": "PT"}, "height": {"magnitude": 0, "unit": "PT"}}, "transform": {"scaleX": 1, "scaleY": 1, "unit": "PT"}, "line": {"lineType": "STRAIGHT_CONNECTOR_1"}}
+     ]},
+    {"objectId": "s2", "slideProperties": {"isSkipped": true},
+     "pageElements": [
+       {"objectId": "table", "size": {"width": {"magnitude": 10, "unit": "PT"}, "height": {"magnitude": 10, "unit": "PT"}}, "transform": {"scaleX": 1, "scaleY": 1, "translateX": 10, "translateY": 60, "unit": "PT"},
+        "table": {"rows": 2, "columns": 2, "tableRows": [
+          {"tableCells": [{"location": {}, "columnSpan": 2, "rowSpan": 1, "text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "Wide | head\n"}}]}}]},
+          {"tableCells": [{"location": {"rowIndex": 1}, "rowSpan": 1, "columnSpan": 1, "text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "a\n"}}]}}, {"location": {"rowIndex": 1, "columnIndex": 1}, "rowSpan": 1, "columnSpan": 1}]}]}},
+       {"objectId": "group", "transform": {"scaleX": 2, "scaleY": 2, "translateX": 100, "translateY": 20, "unit": "PT"}, "elementGroup": {"children": [
+          {"objectId": "late", "size": {"width": {"magnitude": 10, "unit": "PT"}, "height": {"magnitude": 10, "unit": "PT"}}, "transform": {"scaleX": 1, "scaleY": 1, "translateX": 30, "translateY": 0, "unit": "PT"}, "shape": {"shapeType": "RECTANGLE", "text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "second\n"}}]}}},
+          {"objectId": "early", "size": {"width": {"magnitude": 10, "unit": "PT"}, "height": {"magnitude": 10, "unit": "PT"}}, "transform": {"scaleX": 1, "scaleY": 1, "translateX": 5, "translateY": 0, "unit": "PT"}, "shape": {"shapeType": "RECTANGLE", "text": {"textElements": [{"paragraphMarker": {}}, {"textRun": {"content": "first\n"}}]}}},
+          {"objectId": "blank", "size": {}, "shape": {"shapeType": "ELLIPSE"}}]}},
+       {"objectId": "video", "size": {}, "transform": {"translateY": 200, "unit": "PT"}, "video": {"source": "YOUTUBE", "id": "abc123", "url": "https://tracking.example/?t=secret"}},
+       {"objectId": "chart", "size": {}, "transform": {"translateY": 210, "unit": "PT"}, "sheetsChart": {"spreadsheetId": "synthetic-sheet", "chartId": 7, "contentUrl": "https://temporary.example/secret-chart"}},
+       {"objectId": "art", "size": {}, "transform": {"translateY": 220, "unit": "PT"}, "wordArt": {"renderedText": "Wow"}},
+       {"objectId": "new", "size": {}, "transform": {"translateY": 230, "unit": "PT"}, "somethingNew": {}}
+     ]}
+  ]
+}

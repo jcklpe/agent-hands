@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -eu
+GOOGLE_SLIDES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$GOOGLE_SLIDES_DIR/../setup-google-services/scripts/client.sh"
+source "$GOOGLE_SLIDES_DIR/scripts/operations.sh"
+case "${1:---help}" in
+    --help|-h|help)
+        printf '%s\n' 'slides outline ALIAS FILE_URL_OR_ID [--json]' 'slides read ALIAS FILE_URL_OR_ID [--slide NUMBER ...] [--json]' 'outline lists slides, titles and layouts; read shows the text, tables, notes and other content of all or selected slides. No presentation writes.'
+        exit 0 ;;
+    outline|read) ;;
+    *) _google_error 'Expected slides outline or read'; exit 1 ;;
+esac
+_google_load_env
+_google_slides "$@"

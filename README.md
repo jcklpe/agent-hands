@@ -41,7 +41,8 @@ The names below group related reads, writes, and comments where implemented. A `
 | Google | [use-google-contacts](use-google-contacts/SKILL.md) | Look up names and email addresses in saved and other contacts; read-only. |
 | Google | [use-google-docs](use-google-docs/SKILL.md) | Read existing Docs, replace uniquely matched text or a tab's content from Markdown, and list/add comments. |
 | Google | [use-google-drive](use-google-drive/SKILL.md) | Search/list/inspect/read/download files, export metadata indexes, and import a local file as a Google Doc. |
-| Google | [use-google-sheets](use-google-sheets/SKILL.md) | Read a selected cell range as Markdown; read-only. |
+| Google | [use-google-sheets](use-google-sheets/SKILL.md) | Read a selected cell range as Markdown, inspect tabs, charts and other structure, or list cells' formulas, formats and notes; read-only. |
+| Google | [use-google-slides](use-google-slides/SKILL.md) | Read a presentation's slides, text, tables, speaker notes, links and media names; read-only. |
 | Microsoft | [use-outlook-mail](use-outlook-mail/SKILL.md) | Read/search/export mail and attachments, file/categorize messages, manage bounded Inbox rules, create unsent messages or native replies, add selected local files, and edit draft bodies or signatures. Draft operations use verified targets, preview hashes and no-replay receipts; attachment readback verifies uploaded bytes. Rendering and broader platform acceptance remain separate checks. |
 | Microsoft | [use-outlook-calendar](use-outlook-calendar/SKILL.md) | List calendars, find/export events, and create/update events with invitation and writable-calendar controls. |
 | Microsoft | [use-outlook-contacts](use-outlook-contacts/SKILL.md) | Find/list/export contacts and create/update contacts. |
