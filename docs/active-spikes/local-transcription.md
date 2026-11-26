@@ -34,7 +34,7 @@ Tested on 2026-11-26 on an M1 Pro with 16 GB and macOS 15.5.
 - A 13-second clip spoken by the macOS `say` voice took 4.5 seconds end to end with the tiny model: 1.2 seconds to import the engine, 0.1 to load and 2.7 to recognize. Every sentence came back, with small slips such as "draw" for "draws". Repeating the same clip took 0.4 seconds to recognize instead of 2.7, so the first run after installation carries a one-time warm-up cost.
 - A 45-second excerpt of a recorded presentation the user supplied took 6.9 seconds with large-v3-turbo: 0.3 to extract audio, 1.4 to import, 0.9 to load and 3.9 to recognize, with 2.5 GB peak GPU memory and 560 MB peak process memory. It produced eight coherent segments with no repetition and no temperature fallback. The model load followed the download, so the file was probably still in memory; a load after a restart was not measured. The transcript stays private and was given to the user for review.
 - Comparing the user's cache folders before and after found nothing new outside the transcription folder except uv's package cache and macOS's shared cache of compiled GPU shaders, which macOS manages for every app and which explains the faster second runs.
-- Building whisper.cpp failed at first because this Mac's Command Line Tools have an incomplete C++ header folder (11 entries instead of about 180), which breaks any C++ build. Setup now detects that with a one-line probe and compiles against the macOS SDK's complete headers; reinstalling the Command Line Tools is the lasting fix and is the user's to do.
+- Building whisper.cpp failed at first because this Mac's Command Line Tools have an incomplete C++ header folder (11 entries instead of about 180), which breaks any C++ build. Setup now detects that with a one-line probe and compiles against the macOS SDK's complete headers. The user then reinstalled the Command Line Tools (16.4); afterwards C++ compiled without the fallback, and the already-built whisper.cpp kept working.
 - An offline test found that a download cut off by the server was treated as complete and then discarded for the wrong size, losing the resumable part. It is now reported as interrupted and kept.
 
 ## Engine comparison, 2026-11-26
@@ -49,6 +49,8 @@ The same 45-second excerpt, the same large-v3-turbo model at 16-bit precision (M
 | Wording | Identical apart from one pronoun and the last words before the cut | whisper.cpp kept a short final phrase at the cut that MLX left out |
 
 Timestamps agreed within half a second. Memory is not comparable: MLX reports 2.5 GB of GPU memory plus 0.6–1.8 GB of process memory, while whisper.cpp reports 1.9 GB of process memory that already includes its GPU buffers on unified memory. On this excerpt neither engine is clearly more accurate, and their warm speed is the same. One excerpt is not a quality ranking.
+
+The user chose whisper.cpp with large-v3-turbo as the default on 2026-11-26, following the agent's recommendation: a 17 MB install without Python, and the engine that can later build for Linux and Windows. MLX Whisper stays installed for comparison. A run of the synthetic clip with the new settings took 3.3 seconds.
 
 ## Candidate evidence, 2026-11-25
 ### transcribe-anything

@@ -51,6 +51,10 @@ Private input location belongs in the user's receiving prompt or private context
   - 2026-11-26: the first whisper.cpp build failed on `#include <array>`. The Command Line Tools' header folder held 11 entries; the SDK's held 183. Setup probes the compiler and, only when the probe fails and the SDK headers work, builds with `-nostdinc++ -isystem <SDK>/usr/include/c++/v1`.
 - [x] Unplanned: keep existing engine installs valid when engine definitions gained pinned source files.
   - 2026-11-26: fingerprinting the lock file together with `source.json` changed MLX Whisper's fingerprint and marked it out of date. Engines without pinned source keep the plain lock-file hash.
+- [x] Listen to 10:24–10:30 and 10:41–10:45 of the excerpt to settle the two places the engines disagree, then choose the default engine with large-v3-turbo. Settings still name the tiny model from the smoke test.
+  - 2026-11-26: the user chose whisper.cpp with large-v3-turbo as the default, as recommended; they did not report listening to the two passages, so which engine heard them correctly is unknown. Settings now name that engine and model.
+- [x] Unplanned: the Command Line Tools reinstall.
+  - 2026-11-26: the user removed and reinstalled the Command Line Tools after the agent pointed out their incomplete headers, which left git and compilers missing until the reinstall finished. Version 16.4 now compiles C++ without the fallback, and whisper.cpp still runs.
 
 ## Implementation tasks
 None open.
@@ -59,8 +63,7 @@ None open.
 Full private recording transcription; diarization; live recording; cloud backends; MCP exposure; broader hardware benchmarks. These are not prerequisites to a useful first tool.
 
 ## Ready for human QA
-- Listen to 10:24–10:30 and 10:41–10:45 of the excerpt to settle the two places the engines disagree, then choose the default engine with large-v3-turbo. Settings still name the tiny model from the smoke test.
 - Try the setup commands' previews and messages and say whether anything is unclear.
 
 ## Current state
-The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3 and with whisper.cpp 1.9.5. Both models are prepared locally; no transcript or audio is in the repository. whisper.cpp 1.9.5 is built and compared on the same excerpt. Open: choosing the default engine and model after the user's review, and every platform other than macOS on Apple silicon.
+The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3 and with whisper.cpp 1.9.5. Both models are prepared locally; no transcript or audio is in the repository. whisper.cpp 1.9.5 is built, compared on the same excerpt, and is the default with large-v3-turbo. Open: the setup-experience review and every platform other than macOS on Apple silicon.

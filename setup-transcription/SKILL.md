@@ -35,7 +35,7 @@ Run from the checkout root. Every change previews first and needs `--execute`.
 uv run --project setup-transcription --locked python setup-transcription/scripts/transcription.py doctor
 uv run --project setup-transcription --locked python setup-transcription/scripts/transcription.py engine mlx-whisper
 uv run --project setup-transcription --locked python setup-transcription/scripts/transcription.py model mlx-community/whisper-large-v3-turbo --revision main
-uv run --project setup-transcription --locked python setup-transcription/scripts/transcription.py configure --engine mlx-whisper-0.4.3 --model mlx-community--whisper-large-v3-turbo@a4aaeec0636e --language en
+uv run --project setup-transcription --locked python setup-transcription/scripts/transcription.py configure --engine whisper-cpp-1.9.5 --model ggerganov--whisper.cpp--ggml-large-v3-turbo@5359861c739e --language en
 ```
 
 - `doctor` reports the chip, memory, free disk, tools, engines, models, settings and runs.
@@ -47,13 +47,13 @@ uv run --project setup-transcription --locked python setup-transcription/scripts
 Downloads need the user's approval. Show the preview's source, size and free space before running `--execute` for an engine or model.
 
 ## Models
-These have been prepared and run:
+These have been prepared and run. The user chose whisper.cpp with large-v3-turbo as the default on 2026-11-26: on one compared excerpt both engines were equally fast once warm and nearly identical in wording, and whisper.cpp needs 17 MB without Python and builds beyond macOS.
 
 | Model | Size | Use |
 | --- | --- | --- |
 | `mlx-community/whisper-tiny-mlx` at `6caf9c55601c` | 74 MB | Checks that the pipeline works. Too rough to read as a real transcript. |
-| `mlx-community/whisper-large-v3-turbo` at `a4aaeec0636e` | 1.6 GB | Candidate default for real recordings with MLX Whisper. |
-| `ggerganov/whisper.cpp`, file `ggml-large-v3-turbo.bin`, at `5359861c739e` | 1.6 GB | The same model at the same precision for whisper.cpp. MIT. |
+| `ggerganov/whisper.cpp`, file `ggml-large-v3-turbo.bin`, at `5359861c739e` | 1.6 GB | The default, with whisper.cpp. MIT. |
+| `mlx-community/whisper-large-v3-turbo` at `a4aaeec0636e` | 1.6 GB | The same model at the same precision for MLX Whisper. |
 
 The MLX conversions declare no licence on their model cards; OpenAI released the original Whisper weights under MIT. `model.json` records what the card says.
 
