@@ -222,16 +222,17 @@ export function planChanges(input, deck, saved, files = readImage) {
         break;
       case 'layout': { const l = layout(op.layout, index); op.layoutId = l.id; op.layoutName = l.name; Object.assign(line, {before: findSlide(deck, op.slide)?.layout ?? '', after: l.name}); break; }
       case 'notes': case 'animate': {
+        if (op.slide.startsWith('new:')) bad(index, 'notes and animations on a slide added in this file need a second file after it is applied.');
         const own = saved.slides.find(s => s.id === cloudId(op.slide));
         if (own) {
           if (own.hasComments) bad(index, 'that slide has comments, and replacing it with a copy could lose them.');
           if (own.alternateContent) bad(index, 'that slide holds content this tool cannot compare after copying.');
           if (saved.customShows) bad(index, 'the presentation has custom shows that refer to slides by identity.');
           if (saved.slides.some(s => s.slideLinks.includes(own.part))) bad(index, 'a link in the presentation jumps to that slide, and replacing it with a copy would break the link.');
+          if (own.media || own.shapes.some(s => s.media)) bad(index, 'that slide holds audio or video, which PowerPoint on the web drops from an inserted copy.');
         }
         if (op.op === 'notes') { Object.assign(line, {before: own?.notes ?? '', after: op.text}); if (own && own.notes === op.text) bad(index, 'the notes are already that.'); }
         else {
-          if (own?.media) bad(index, 'that slide holds audio or video, whose timing this tool does not rewrite.');
           if (own?.animated && !op.replaceExisting) bad(index, 'that slide already has animations. Set replaceExisting to replace all of them.');
           if (op.slide.startsWith('new:')) bad(index, 'a slide added in this file has no known shapes yet.');
           for (const step of op.sequence) if (!findSlide(deck, op.slide).shapes.some(s => s.id === step.shape)) bad(index, 'a shape in the sequence is not on that slide.');
@@ -307,7 +308,9 @@ function formatted(shape, op) {
 }
 // Checks each operation against a fresh download. Slides are matched by identity, or by position for ones this plan creates or copies.
 export function verifyChanges(plan, saved) {
-  const base = new Set(plan.baseline.order.map(cloudId)), copied = new Set(plan.expected.copied), tokens = plan.expected.order, resolved = new Map();
+  // Saved files carry only slide numbers, and PowerPoint gives a deleted slide's number to the next new one. A number from a slide this plan deletes may therefore return on a slide it adds.
+  const deleted = new Set(plan.operations.filter(o => o.op === 'delete-slide').map(o => cloudId(o.slide)));
+  const base = new Set(plan.baseline.order.map(cloudId).filter(id => !deleted.has(id))), copied = new Set(plan.expected.copied), tokens = plan.expected.order, resolved = new Map();
   const orderOk = tokens.length === saved.order.length && tokens.every((token, i) => {
     const id = saved.order[i], replaced = token.startsWith('new:') || copied.has(token);
     if (!replaced && cloudId(token) !== id || replaced && base.has(id)) return false;
@@ -323,7 +326,7 @@ export function verifyChanges(plan, saved) {
   const results = plan.operations.map((op, index) => {
     const key = `${op.slide} ${op.shape}`;
     let ok;
-    if (op.op === 'delete-slide') ok = !saved.order.includes(cloudId(op.slide));
+    if (op.op === 'delete-slide') ok = orderOk || !saved.order.includes(cloudId(op.slide));
     else if (op.op === 'move-slide' || op.op === 'add-slide') { ok = orderOk; if (op.op === 'add-slide' && ok) ok = resolved.get(`new:${op.name}`).layout === op.layoutName; }
     else {
       const slide = resolved.get(op.slide), shape = slide && op.shape ? shapeOn(slide, op.shape) : undefined;
@@ -354,7 +357,9 @@ export function verifyChanges(plan, saved) {
     return {operation: index + 1, op: op.op, verified: !!ok};
   });
   const otherSlidesChanged = plan.untouched.filter(u => { const now = saved.slides.find(s => s.id === u.id); return !now || slideDigest(now) !== u.digest; }).map(u => u.id);
-  const status = orderOk && results.every(r => r.verified) ? 'cloud_changes_verified' : savedMatches(plan.baseline, saved) && results.every(r => !r.verified) ? 'original_content_observed' : 'cloud_conflict_or_unverified';
+  // With slides added or deleted, an unchanged-looking order can hide a deletion plus an addition under the same number.
+  const unchanged = !plan.operations.some(o => ['add-slide', 'delete-slide'].includes(o.op)) && savedMatches(plan.baseline, saved) && results.every(r => !r.verified);
+  const status = orderOk && results.every(r => r.verified) ? 'cloud_changes_verified' : unchanged ? 'original_content_observed' : 'cloud_conflict_or_unverified';
   return {status, slideOrderVerified: orderOk, operations: results, otherSlidesChanged};
 }
 function withCells(plan, key, values) {

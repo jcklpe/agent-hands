@@ -24,8 +24,16 @@ A slide can be exported as its own presentation and inserted again. That is the 
 - **Bind to the exact state.** A plan stores each targeted slide's shapes, text and positions and the slide order. Any difference before sending refuses the plan.
 - **Check the saved file, not the session.** Every operation has its own check in a fresh download, and slides outside the plan are compared before and after.
 - **Delete the original slide only after its copy matches.** The copy is exported and compared first, including notes, animations, pictures and layout, and the original must be unchanged. Otherwise the copy is removed.
-- **Refuse what a copy would lose.** Slides with comments, slides that others link to, decks with custom shows, and animation edits on slides with audio or video.
+- **Refuse what a copy would lose.** Slides with comments, slides that others link to, decks with custom shows, and slides with audio or video.
 - **Use released calls only.** Pictures are rectangles filled with the image until picture insertion is released.
 
+## Live findings
+Tested on 2026-11-25 on a hand-built synthetic presentation uploaded for the purpose, in PowerPoint on the web on macOS.
+- Every direct operation saved and passed its own check, except `layout`. Changing a layout failed because PowerPoint could not look up that deck's slide master, which has no creation ID; masters PowerPoint creates have one. Layout changes are therefore untested.
+- PowerPoint on the web cannot reach a slide or shape added while the page is open through the ID it reports, and refuses to read layouts and slide shapes in one batch. The tool runs each operation in its own session, reaches new slides by position and new shapes by name, and reads layouts separately.
+- The saved file has slide numbers but not the creation part of slide identities, and a deleted slide's number goes to the next new slide. Verification allows that, and plans that add or delete slides are never reported as unchanged.
+- Notes and animations through a checked copy worked: the copy kept its layout, shapes, formatting, picture and position, and the deck kept its four layouts.
+- Embedded video is not possible this way. An inserted copy came back with the video file dropped and its link turned into a broken external path. The check caught it four times and kept the original each time. The video operation was removed, and copies of slides that hold media are refused.
+
 ## Limits
-Nothing beyond text replacement has run in a live presentation yet. A local or synchronized PPTX file is not a target: writing its bytes does not update an open editor, and only the cloud route is built. Charts, SmartArt, shapes inside groups, masters, themes, comments, transitions and other animation effects are outside this work. Embedded video needs the slide copy to keep media, so it waits for the live check. Changes to the same slide by someone else at the moment of sending can still race.
+A local or synchronized PPTX file is not a target: writing its bytes does not update an open editor, and only the cloud route is built. Charts, SmartArt, shapes inside groups, masters, themes, comments, transitions, video and other animation effects are outside this work. Changes to the same slide by someone else at the moment of sending can still race.

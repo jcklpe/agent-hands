@@ -8,7 +8,7 @@ A change file lists the edits for one presentation. `preview --changes` checks i
   {"op": "notes", "slide": "256#100", "text": "Say this first.\nThen this."}
 ]}
 ```
-Copy slide, shape and layout IDs from `inspect`. A slide or shape added earlier in the file is `new:NAME`. The placeholders of a new slide have no IDs until it exists, so fill them in a second change file.
+Copy slide, shape and layout IDs from `inspect`. A slide or shape added earlier in the file is `new:NAME`. The placeholders of a new slide have no IDs until it exists, so fill them in a second change file; notes and animations on a new slide also need a second file. PowerPoint on the web cannot look up a slide or shape added while it is open by its reported ID, so the tool reaches them by position and name and checks the whole slide order before each step.
 
 | Operation | Fields |
 | --- | --- |
@@ -34,10 +34,10 @@ A file holds 1–50 operations. Each shape takes at most one `place` and one `al
 ## Notes and animations
 Office.js cannot write either, so these replace the slide with a checked copy: PowerPoint exports the slide, the tool changes only its notes or animation part, and PowerPoint inserts the copy after the original. The copy's layout, shapes, positions, text, formatting, pictures, notes and animation order are compared with what was expected. The original is deleted only if they match and nobody changed it meanwhile; otherwise the copy is deleted and the original stays. The slide keeps its position but gets a new identity.
 
-A copied slide loses things that refer to the old one, so the preview refuses slides with comments, slides that another slide links to, and decks with custom shows. `animate` also refuses slides with audio or video. Version history is the recovery route for a wrong result.
+A copied slide loses things that refer to the old one, so the preview refuses slides with comments, slides that another slide links to, and decks with custom shows. It also refuses slides with audio or video: PowerPoint on the web drops embedded media from an inserted slide and leaves a broken link. For the same reason video cannot be added this way. If a copy does not match, the report lists which fields differed, by name only. Version history is the recovery route for a wrong result.
 
 ## Images
 Pictures are added as a rectangle filled with the image, because inserting a picture object is still a preview API. They look and read the same, with their alt text; cropping and Change Picture behave differently.
 
 ## What is checked
-Each operation is checked in a fresh download: text, cells, positions within a point, explicit formatting, alt text, layouts, slide order, notes and animation order. Formatting PowerPoint leaves out because it is already inherited passes an "off" check. Other slides are compared before and after, and any that changed are listed as `otherSlidesChanged`; another person may have edited them. Appearance is not checked: use `render` on the slides that changed.
+Each operation is checked in a fresh download: text, cells, positions within a point, explicit formatting, alt text, layouts, slide order, notes and animation order. Formatting PowerPoint leaves out because it is already inherited passes an "off" check. Saved files record slide numbers but not the identities PowerPoint reports, and a deleted slide's number is given to the next new one; so a plan that adds or deletes slides is never reported as unchanged. Other slides are compared before and after, and any that changed are listed as `otherSlidesChanged`; another person may have edited them. Appearance is not checked: use `render` on the slides that changed.

@@ -91,6 +91,10 @@ test('slides are moved, added and deleted in the reviewed order', async () => {
     const {plan} = await prepare(host, [{op: 'move-slide', slide: '258#3', to: 1}, {op: 'delete-slide', slide: '257#2'}, {op: 'add-slide', name: 'First', layout: 'Blank', after: 'start'}]);
     const final = await run(host, plan, operationFiles(w.account, plan.id));
     assert.equal(final.status, 'cloud_changes_verified'); assert.deepEqual(host.deck.slides.map(s => s.id), ['900#1', '258#3', '256#1']);
+    // PowerPoint reuses a deleted slide's number for the next new slide; the saved file cannot tell them apart.
+    const reused = createHost(deck()), next = await prepare(reused, [{op: 'delete-slide', slide: '257#2'}, {op: 'add-slide', name: 'Again', layout: 'Blank', after: '258#3'}]);
+    reused.deck.nextSlide = 257;
+    assert.equal((await run(reused, next.plan, operationFiles(w.account, next.plan.id))).status, 'cloud_changes_verified');
   } finally { w.done(); }
 });
 test('stale, unsaved, read-only and unsupported sessions are refused before anything is sent', async () => {
@@ -116,8 +120,8 @@ test('stale, unsaved, read-only and unsupported sessions are refused before anyt
   } finally { w.done(); }
 });
 test('a failure part way is reported as uncertain, names where it stopped and is not repeated', async () => {
-  const w = workspace(); let syncs = 0, armed = false;
-  const host = createHost(deck(), {before: a => { armed = a === 'change'; syncs = 0; }, sync: () => { if (armed && ++syncs === 6) throw new Error('Lost'); }});
+  const w = workspace();
+  const host = createHost(deck(), {sync: d => { if (d.slides[0].shapes[0].altText === 'Two') throw new Error('Lost'); }});
   try {
     const {plan} = await prepare(host, [{op: 'alt-text', slide: '256#1', shape: '3', text: 'One'}, {op: 'alt-text', slide: '256#1', shape: '2', text: 'Two'}, {op: 'notes', slide: '256#1', text: 'Never reached'}]);
     const files = operationFiles(w.account, plan.id), final = await run(host, plan, files);

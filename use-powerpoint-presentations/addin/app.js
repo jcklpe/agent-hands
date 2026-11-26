@@ -39,7 +39,9 @@
     const slides = context.presentation.slides, masters = context.presentation.slideMasters;
     slides.load('items/id'); masters.load('items/id,items/name'); await context.sync();
     if (!slides.items.length || slides.items.length > cfg.maxSlides) refuse('presentation_too_large');
+    // PowerPoint on the web refuses layouts and slide shapes in one batch, so layouts are read first.
     for (const master of masters.items) master.layouts.load('items/id,items/name');
+    await context.sync();
     for (const slide of slides.items) { slide.layout.load('id,name'); slide.shapes.load('items/id,items/name,items/type,items/left,items/top,items/width,items/height,items/rotation,items/altTextDescription'); }
     await context.sync();
     const entries = slides.items.flatMap(slide => slide.shapes.items.map(shape => ({shape})));
@@ -70,10 +72,29 @@
     return now;
   }
   const slideIds = async context => { const slides = context.presentation.slides; slides.load('items/id'); await context.sync(); return slides.items.map(s => s.id); };
-  async function makeChanges(context, job, started) {
-    const layouts = (await requireSnapshot(context, job.baseline)).layouts, made = new Map(), session = [];
-    const slideOf = ref => context.presentation.slides.getItem(ref.startsWith('new:') ? made.get(ref) : ref);
-    const shapeOf = op => slideOf(op.slide).shapes.getItem(op.shape.startsWith('new:') ? made.get(`${op.slide} ${op.shape}`) : op.shape);
+  // PowerPoint on the web cannot look up a slide added while the page is open by the ID it reports, so new slides are reached by position. Each operation runs in its own session and first checks that every slide is where the plan expects.
+  async function makeChanges(job, started) {
+    const layouts = (await PowerPoint.run(context => requireSnapshot(context, job.baseline))).layouts, made = new Map(), session = [], order = [...job.baseline.order];
+    await checkTarget();
+    for (let index = 0; index < job.operations.length; index++) {
+      started(index);
+      await PowerPoint.run(context => changeOne(context, job.operations[index], index, {layouts, made, session, order}));
+    }
+    return {status: 'session_changes_returned', made: Object.fromEntries(made), session, after: await PowerPoint.run(inspect), cloudPersistence: 'requires_independent_download'};
+  }
+  async function changeOne(context, op, index, {layouts, made, session, order}) {
+    const ids = await slideIds(context);
+    if (ids.length !== order.length || order.some((ref, i) => !ref.startsWith('new:') && ids[i] !== ref)) refuse('slides_moved_meanwhile');
+    const slideOf = ref => ref.startsWith('new:') ? context.presentation.slides.getItemAt(order.indexOf(ref)) : context.presentation.slides.getItem(ref);
+    const moveRef = (ref, to) => { order.splice(order.indexOf(ref), 1); order.splice(to, 0, ref); };
+    // New shapes, like new slides, cannot be looked up by ID; their names are unique on the slide.
+    const shapeOf = async op => {
+      if (!op.shape.startsWith('new:')) return slideOf(op.slide).shapes.getItem(op.shape);
+      const shapes = slideOf(op.slide).shapes; shapes.load('items/name'); await context.sync();
+      const at = shapes.items.findIndex(shape => shape.name === op.shape.slice(4));
+      if (at < 0 || shapes.items.filter(shape => shape.name === op.shape.slice(4)).length !== 1) refuse('new_shape_not_found');
+      return shapes.getItemAt(at);
+    };
     const layoutOf = id => { const found = layouts.find(l => l.id === id); if (!found) refuse('stale_preview'); return context.presentation.slideMasters.getItem(found.master).layouts.getItem(id); };
     const passage = async (range, find) => {
       if (find === undefined) return range;
@@ -82,14 +103,11 @@
       if (start < 0 || range.text.indexOf(find, start + 1) >= 0) refuse('passage_not_unique');
       return range.getSubstring(start, find.length);
     };
-    await checkTarget();
-    for (let index = 0; index < job.operations.length; index++) {
-      const op = job.operations[index];
-      started(index);
-      if (op.op === 'text') { const range = await passage(shapeOf(op).textFrame.textRange, op.find); range.text = op.find === undefined ? op.text : op.replace; }
-      else if (op.op === 'cell') shapeOf(op).getTable().getCellOrNullObject(op.row - 1, op.column - 1).text = op.text;
+    {
+      if (op.op === 'text') { const range = await passage((await shapeOf(op)).textFrame.textRange, op.find); range.text = op.find === undefined ? op.text : op.replace; }
+      else if (op.op === 'cell') (await shapeOf(op)).getTable().getCellOrNullObject(op.row - 1, op.column - 1).text = op.text;
       else if (op.op === 'format') {
-        const shape = shapeOf(op);
+        const shape = (await shapeOf(op));
         if (op.fill) { if (op.fill === 'none') shape.fill.clear(); else shape.fill.setSolidColor(op.fill); }
         if (op.line) { if (op.line === 'none') shape.lineFormat.visible = false; else { shape.lineFormat.visible = true; shape.lineFormat.color = op.line; } }
         if (op.lineWeight !== undefined) shape.lineFormat.weight = op.lineWeight;
@@ -106,10 +124,10 @@
           }
         }
       } else if (op.op === 'place') {
-        const shape = shapeOf(op);
+        const shape = (await shapeOf(op));
         for (const key of ['left', 'top', 'width', 'height', 'rotation']) if (op[key] !== undefined) shape[key] = op[key];
         if (op.layer) shape.setZOrder(op.layer === 'front' ? 'BringToFront' : 'SendToBack');
-      } else if (op.op === 'alt-text') shapeOf(op).altTextDescription = op.text;
+      } else if (op.op === 'alt-text') (await shapeOf(op)).altTextDescription = op.text;
       else if (op.op.startsWith('add-') && op.op !== 'add-slide') {
         const shapes = slideOf(op.slide).shapes, box = {left: op.left, top: op.top, width: op.width, height: op.height};
         let shape;
@@ -121,40 +139,46 @@
         if (op.op === 'add-image') { shape.fill.setImage(op.base64); shape.lineFormat.visible = false; shape.altTextDescription = op.altText; }
         shape.name = op.name; shape.load('id'); await context.sync();
         made.set(`${op.slide} new:${op.name}`, shape.id);
-      } else if (op.op === 'delete-shape') shapeOf(op).delete();
+      } else if (op.op === 'delete-shape') (await shapeOf(op)).delete();
       else if (op.op === 'add-slide') {
         const before = await slideIds(context);
         context.presentation.slides.add({layoutId: op.layoutId}); await context.sync();
-        const added = (await slideIds(context)).filter(id => !before.includes(id));
-        if (added.length !== 1) refuse('added_slide_not_identified');
-        made.set(`new:${op.name}`, added[0]);
-        const after = op.after.startsWith('new:') ? made.get(op.after) : op.after;
-        context.presentation.slides.getItem(added[0]).moveTo(op.after === 'start' ? 0 : before.indexOf(after) + 1);
-      } else if (op.op === 'delete-slide') slideOf(op.slide).delete();
-      else if (op.op === 'move-slide') slideOf(op.slide).moveTo(op.to - 1);
+        const now = await slideIds(context);
+        if (now.length !== before.length + 1 || before.some((id, i) => now[i] !== id)) refuse('added_slide_not_identified');
+        made.set(`new:${op.name}`, now.at(-1)); order.push(`new:${op.name}`);
+        const to = op.after === 'start' ? 0 : order.indexOf(op.after) + 1;
+        context.presentation.slides.getItemAt(order.length - 1).moveTo(to); moveRef(`new:${op.name}`, to);
+      } else if (op.op === 'delete-slide') { slideOf(op.slide).delete(); order.splice(order.indexOf(op.slide), 1); }
+      else if (op.op === 'move-slide') { slideOf(op.slide).moveTo(op.to - 1); moveRef(op.slide, op.to - 1); }
       else if (op.op === 'layout') slideOf(op.slide).applyLayout(layoutOf(op.layoutId));
       else refuse('unsupported_operation');
       await context.sync();
     }
-    return {status: 'session_changes_returned', made: Object.fromEntries(made), session, after: await inspect(context), cloudPersistence: 'requires_independent_download'};
   }
-  const exported = async (context, id) => { const value = context.presentation.slides.getItem(id).exportAsBase64(); await context.sync(); return value.value; };
-  async function copySlide(context, job, started) {
-    if (job.action === 'export-slide') { await requireSnapshot(context, job.baseline); return {status: 'exported', base64: await exported(context, job.slideId)}; }
+  const exported = async (context, index) => { const value = context.presentation.slides.getItemAt(index).exportAsBase64(); await context.sync(); return value.value; };
+  async function copySlide(job, started) {
+    // Slides are reached by checked position, because a copy cannot be looked up by its reported ID.
+    if (job.action === 'export-slide') return PowerPoint.run(async context => { await requireSnapshot(context, job.baseline); return {status: 'exported', base64: await exported(context, job.baseline.order.indexOf(job.slideId))}; });
     if (job.action === 'insert-copy') {
-      const before = await requireSnapshot(context, job.baseline);
+      const before = await PowerPoint.run(context => requireSnapshot(context, job.baseline));
       await checkTarget(); started(0);
-      context.presentation.insertSlidesFromBase64(job.base64, {formatting: job.formatting, targetSlideId: job.slideId}); await context.sync();
-      const now = await inspect(context), ids = now.slides.map(s => s.id), added = ids.filter(id => !job.baseline.order.includes(id));
-      if (added.length !== 1 || ids.indexOf(added[0]) !== ids.indexOf(job.slideId) + 1) return {status: 'copy_not_identified', added: added.length};
-      return {status: 'copy_inserted', newId: added[0], layoutsAdded: now.layouts.length - before.layouts.length, snapshot: now.slides.find(s => s.id === added[0]), base64: await exported(context, added[0])};
+      await PowerPoint.run(async context => { context.presentation.insertSlidesFromBase64(job.base64, {formatting: job.formatting, targetSlideId: job.slideId}); await context.sync(); });
+      // The inserted slide is reachable only from a later session.
+      return PowerPoint.run(async context => {
+        const now = await inspect(context), ids = now.slides.map(s => s.id), added = ids.filter(id => !job.baseline.order.includes(id));
+        if (added.length !== 1 || ids.indexOf(added[0]) !== ids.indexOf(job.slideId) + 1) return {status: 'copy_not_identified', added: added.length};
+        return {status: 'copy_inserted', newId: added[0], layoutsAdded: now.layouts.length - before.layouts.length, snapshot: now.slides.find(s => s.id === added[0]), base64: await exported(context, ids.indexOf(added[0]))};
+      });
     }
+    return PowerPoint.run(context => finishCopy(context, job, started));
+  }
+  async function finishCopy(context, job, started) {
     // The caller has compared the copy with the original by now. The original goes only if nobody changed it meanwhile.
-    const now = await inspect(context), original = now.slides.find(s => s.id === job.slideId), copy = now.slides.find(s => s.id === job.newId);
-    if (!original || !copy) refuse('copy_not_identified');
+    const now = await inspect(context), at = now.slides.findIndex(s => s.id === job.slideId), original = now.slides[at], copy = now.slides[at + 1];
+    if (!original || copy?.id !== job.newId) refuse('copy_not_identified');
     const keepCopy = job.keep === 'copy' && same(original, job.baseline.slides[job.slideId]) && same(copy, job.copy);
     await checkTarget(); started(0);
-    context.presentation.slides.getItem(keepCopy ? job.slideId : job.newId).delete(); await context.sync();
+    (keepCopy ? context.presentation.slides.getItem(job.slideId) : context.presentation.slides.getItemAt(at + 1)).delete(); await context.sync();
     const ids = await slideIds(context);
     if (ids.includes(keepCopy ? job.slideId : job.newId)) refuse('slide_still_present');
     return {status: keepCopy ? 'original_replaced' : 'copy_removed', order: ids, after: await inspect(context)};
@@ -167,11 +191,10 @@
         if (!Office.context.requirements.isSetSupported('PowerPointApi', '1.10')) refuse('powerpoint_api_unavailable');
         if (!['inspect', 'render', 'export-slide'].includes(job.action) && Office.context.document.mode !== Office.DocumentMode.ReadWrite) refuse('read_only');
         const started = index => { dispatched = true; operation = index + 1; };
-        return {id: job.id, ...await PowerPoint.run(async context => {
-          if (job.action === 'inspect') return {status: 'inspected', ...await inspect(context)};
-          if (job.action === 'render') { const image = context.presentation.slides.getItem(job.slideId).getImageAsBase64({width: job.width}); await context.sync(); return {status: 'rendered', base64: image.value}; }
-          return job.action === 'change' ? makeChanges(context, job, started) : copySlide(context, job, started);
-        })};
+        if (job.action === 'change') return {id: job.id, ...await makeChanges(job, started)};
+        if (job.action === 'inspect') return {id: job.id, status: 'inspected', ...await PowerPoint.run(inspect)};
+        if (job.action === 'render') return {id: job.id, ...await PowerPoint.run(async context => { const image = context.presentation.slides.getItem(job.slideId).getImageAsBase64({width: job.width}); await context.sync(); return {status: 'rendered', base64: image.value}; })};
+        return {id: job.id, ...await copySlide(job, started)};
       }
       if (!Office.context.requirements.isSetSupported('PowerPointApi','1.4')) refuse('powerpoint_api_unavailable');
       const outcome = await PowerPoint.run(async context => {
@@ -200,7 +223,7 @@
         return {status:'session_text_verified',shapeId:edit.shapeId,text:range.text,cloudPersistence:'requires_independent_download'};
       });
       return {id:job.id,...outcome};
-    } catch (error) { return {id:job.id,status:dispatched?'uncertain_after_dispatch':'refused_before_mutation',code:error.code||'office_error',message:String(error.message||'').slice(0,500),...(operation?{operation}:{})}; }
+    } catch (error) { return {id:job.id,status:dispatched?'uncertain_after_dispatch':'refused_before_mutation',code:error.code||'office_error',message:String(error.message||'').slice(0,500),...(error.debugInfo?.errorLocation?{location:String(error.debugInfo.errorLocation).slice(0,120)}:{}),...(operation?{operation}:{})}; }
   }
   await Office.onReady();
   try {

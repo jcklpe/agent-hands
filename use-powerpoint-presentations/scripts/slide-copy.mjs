@@ -109,8 +109,8 @@ function setTiming(entries, part, sequence) {
 }
 export function editCopy(base64, {notes, sequence, replaceExisting}) {
   const {entries, slide} = open(base64);
+  if (slide.media || slide.shapes.some(s => s.media)) unsupported('That slide holds audio or video, which PowerPoint on the web drops from an inserted copy.');
   if (sequence) {
-    if (slide.media) unsupported('That slide holds audio or video, whose timing this tool does not rewrite.');
     if (slide.animated && !replaceExisting) unsupported('That slide already has animations.');
     for (const step of sequence) if (slide.shapes.filter(s => s.id === step.shape).length !== 1) unsupported('A shape in the sequence is not in the exported slide.');
     setTiming(entries, slide.part, sequence);
@@ -126,4 +126,15 @@ export function copyContent(slide) {
   return {layout: slide.layout, notes: slide.notes, media: slide.media, images: slide.images, animated: slide.animated, animations: slide.animations.map(a => ({...a, shape: names[a.shape] ?? null})), shapes: slide.shapes.map(({id, ...shape}) => shape)};
 }
 export const sameCopy = (expected, actual) => hash(copyContent(expected)) === hash(copyContent(actual));
+// Where two copies differ, as field paths only, so a report never repeats slide content.
+export function copyDifferences(expected, actual, limit = 12) {
+  const out = [];
+  const walk = (a, b, at) => {
+    if (out.length >= limit) return;
+    if (a && b && typeof a === 'object' && typeof b === 'object') { for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[key], b[key], at ? `${at}.${key}` : key); }
+    else if (JSON.stringify(a) !== JSON.stringify(b)) out.push(at);
+  };
+  walk(copyContent(expected), copyContent(actual), '');
+  return out;
+}
 export const exportedSlide = base64 => open(base64).slide;

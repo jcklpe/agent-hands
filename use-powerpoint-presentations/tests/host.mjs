@@ -71,22 +71,23 @@ export function createHost(slides, hooks = {}) {
     if (k === 'delete') return () => owner.shapes.splice(owner.shapes.indexOf(t), 1);
     return t[k];
   }, set(t, k, v) { t[k === 'altTextDescription' ? 'altText' : k] = v; return true; }});
-  const add = (owner, s) => { const made = {id: String(deck.nextShape++), altText: '', name: 'New', ...s}; owner.shapes.push(made); return shapeObject(owner, made); };
-  const pick = (list, id, what) => list.find(x => x.id === id) || (() => { throw Object.assign(new Error(`${what} not found`), {code: 'ItemNotFound'}); })();
+  const add = (owner, s) => { const made = {id: String(deck.nextShape++), altText: '', name: 'New', fresh: true, ...s}; owner.shapes.push(made); return shapeObject(owner, made); };
+  // Like PowerPoint on the web, a slide added while the page is open cannot be looked up by the ID it reports.
+  const pick = (list, id, what) => { const found = list.find(x => x.id === id); if (!found || found.fresh) throw Object.assign(new Error(`${what} not found`), {code: 'GeneralException'}); return found; };
   const slideObject = s => ({
     get id() { return s.id; }, layout: {load() {}, get name() { return s.layout; }},
-    shapes: {load() {}, get items() { return s.shapes.map(x => shapeObject(s, x)); }, getItem: id => shapeObject(s, pick(s.shapes, id, 'Shape')),
+    shapes: {load() {}, get items() { return s.shapes.map(x => shapeObject(s, x)); }, getItem: id => shapeObject(s, pick(s.shapes, id, 'Shape')), getItemAt: i => shapeObject(s, s.shapes[i]),
       addTextBox: (t, o) => add(s, {type: 'TextBox', chars: chars(t), geometry: 'rect', ...o}), addGeometricShape: (g, o) => add(s, {type: 'GeometricShape', geometry: GEOMETRY[g], chars: [], ...o}),
       addLine: (g, o) => add(s, {type: 'Line', geometry: 'line', chars: [], ...o}), addTable: (r, c, o) => { const {values, ...rest} = o; return add(s, {type: 'Table', table: values.map(x => [...x]), ...rest}); }},
     moveTo(i) { deck.slides.splice(deck.slides.indexOf(s), 1); deck.slides.splice(i, 0, s); }, delete() { deck.slides.splice(deck.slides.indexOf(s), 1); },
     applyLayout(l) { s.layout = l.name; }, exportAsBase64: () => ({value: save([s]).toString('base64')}), getImageAsBase64: () => ({value: Buffer.from('image').toString('base64')})
   });
   const context = {sync: async () => { if (hooks.sync) hooks.sync(deck); }, presentation: {
-    slides: {load() {}, get items() { return deck.slides.map(slideObject); }, getItem: id => slideObject(pick(deck.slides, id, 'Slide')), add: o => deck.slides.push(slide(`${deck.nextSlide++}#1`, [], {layout: layouts.find(l => l.id === o.layoutId).name}))},
+    slides: {load() {}, get items() { return deck.slides.map(slideObject); }, getItem: id => slideObject(pick(deck.slides, id, 'Slide')), getItemAt: i => slideObject(deck.slides[i]), add: o => deck.slides.push(slide(`${deck.nextSlide++}#1`, [], {layout: layouts.find(l => l.id === o.layoutId).name, fresh: true}))},
     slideMasters: {load() {}, items: [{id: 'M1', name: 'Master', layouts: {load() {}, items: layouts}}], getItem: () => ({layouts: {getItem: id => layouts.find(l => l.id === id)}})},
     insertSlidesFromBase64(base64, options) {
       const read = deckModel(Buffer.from(base64, 'base64')).slides[0], at = deck.slides.findIndex(s => s.id === options.targetSlideId), from = deck.slides[at];
-      const copy = {...structuredClone(from), id: `${deck.nextSlide++}#1`, notes: read.notes, timing: strFromU8(unzipSync(new Uint8Array(Buffer.from(base64, 'base64')))[read.part]).match(/<p:timing>[\s\S]*<\/p:timing>/)?.[0] || ''};
+      const copy = {...structuredClone(from), id: `${deck.nextSlide++}#1`, fresh: true, shapes: structuredClone(from.shapes).map(x => ({...x, fresh: false})), notes: read.notes, timing: strFromU8(unzipSync(new Uint8Array(Buffer.from(base64, 'base64')))[read.part]).match(/<p:timing>[\s\S]*<\/p:timing>/)?.[0] || ''};
       hooks.copy?.(copy, deck); deck.slides.splice(at + 1, 0, copy);
     }
   }};

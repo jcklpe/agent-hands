@@ -4,10 +4,11 @@ import {fail, hash, markDispatch, operationFiles, readJSON, sleep, writeJSON} fr
 import {download} from './cloud.mjs';
 import {deckModel} from './deck.mjs';
 import {COPY_OPS, cloudId, makeChangePlan, planChanges, readImage, savedMatches, slideDigest, verifyChanges} from './changes.mjs';
-import {editCopy, exportedSlide, sameCopy} from './slide-copy.mjs';
+import {copyDifferences, editCopy, exportedSlide, sameCopy} from './slide-copy.mjs';
 
 export const savedDeck = (account, target) => download(account, target, deckModel);
-const refused = (result, fallback) => fail(result.code || fallback, 'PowerPoint did not return the bounded presentation read.');
+// Office's own error names and locations describe the API, not the document, so they are safe to show.
+const refused = (result, fallback) => /^[a-z][a-z_]+$/.test(result.code || '') ? fail(result.code, 'PowerPoint refused the request.') : fail(fallback, `PowerPoint refused the request${result.code ? ` with ${result.code}` : ''}${result.location ? ` at ${result.location}` : ''}${result.message ? `: ${result.message.slice(0, 200)}` : ''}.`);
 export async function inspectDeck(bridge) {
   const result = await bridge.command('inspect');
   if (result.status !== 'inspected') refused(result, 'inspect_failed');
@@ -58,7 +59,7 @@ export async function applyChanges({bridge, plan, files, confirmIdentity, saved,
   if (direct.length) {
     const result = await bridge.command('change', {operations: direct, baseline}, dispatch, 180_000);
     const at = result.operation ? plan.operations.indexOf(plan.operations.filter(op => !COPY_OPS.includes(op.op))[result.operation - 1]) + 1 : undefined;
-    outcome = {sessionStatus: result.status, ...(result.code ? {code: result.code} : {}), ...(result.status !== 'session_changes_returned' && at ? {stoppedAtOperation: at} : {})};
+    outcome = {sessionStatus: result.status, ...(result.code ? {code: result.code} : {}), ...(result.location ? {location: result.location} : {}), ...(result.status !== 'session_changes_returned' && at ? {stoppedAtOperation: at} : {})};
     record({status: 'uncertain_after_dispatch', ...outcome});
     if (result.status === 'session_changes_returned') { deck = result.after; made = result.made; session = result.session; }
   }
@@ -93,11 +94,17 @@ async function replaceWithCopy({bridge, deck, plan, slide, id, formatting, dispa
   catch (error) { return stop('not_copied', {code: error.code || 'copy_failed', reason: error.code ? error.message : undefined}); }
   const inserted = await bridge.command('insert-copy', {slideId: id, baseline, base64: edited.base64, formatting}, dispatch, 180_000, true);
   if (inserted.status !== 'copy_inserted') return stop(inserted.status, {code: inserted.code, note: 'An extra copy of that slide may remain next to it.'});
-  let matches = false;
-  try { matches = inserted.layoutsAdded === 0 && sameCopy(edited.expected, exportedSlide(inserted.base64)) && sameShown(snapshot, inserted.snapshot); } catch { /* An unreadable copy is not kept. */ }
+  const mismatch = [];
+  try {
+    if (inserted.layoutsAdded !== 0) mismatch.push('layouts_added');
+    const copied = exportedSlide(inserted.base64);
+    if (!sameCopy(edited.expected, copied)) mismatch.push(...copyDifferences(edited.expected, copied).map(field => `saved_content:${field}`));
+    if (!sameShown(snapshot, inserted.snapshot)) mismatch.push('open_content');
+  } catch { mismatch.push('unreadable_copy'); }
+  const matches = !mismatch.length;
   const finished = await bridge.command('finish-copy', {slideId: id, newId: inserted.newId, keep: matches ? 'copy' : 'original', baseline, copy: inserted.snapshot}, undefined, 120_000);
   if (!['original_replaced', 'copy_removed'].includes(finished.status)) return stop(finished.status, {code: finished.code, note: 'An extra copy of that slide may remain next to it.'});
-  if (finished.status === 'copy_removed') return stop('copy_removed', {reason: matches ? 'The original or the copy changed meanwhile, so the original was kept.' : 'The copy did not match the original, so the original was kept.', ...(inserted.layoutsAdded ? {layoutsAdded: inserted.layoutsAdded} : {})});
+  if (finished.status === 'copy_removed') return stop('copy_removed', {reason: matches ? 'The original or the copy changed meanwhile, so the original was kept.' : 'The copy did not match the original, so the original was kept.', ...(mismatch.length ? {mismatch} : {}), ...(inserted.layoutsAdded ? {layoutsAdded: inserted.layoutsAdded} : {})});
   return {report: {slide, status: 'original_replaced', newSlide: inserted.newId}, deck: finished.after};
 }
 const shown = slide => ({layout: slide.layout, shapes: slide.shapes.map(({id, ...shape}) => shape)});

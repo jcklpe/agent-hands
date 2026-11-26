@@ -2,7 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
-- PowerPoint editing beyond text (slug `powerpoint-cli-expansion`, opened 2026-11-25): change files for text, formatting, layout, images, tables and slide order, with speaker notes and simple animations through a checked slide copy. Built and tested offline; live checks on a disposable presentation remain, and embedded video waits for them. [Scope](docs/active-spikes/powerpoint-cli-expansion.md); [tasks](docs/active-spikes/powerpoint-cli-expansion.todo.md).
+- PowerPoint editing beyond text (slug `powerpoint-cli-expansion`, opened 2026-11-25): change files for text, formatting, layout, images, tables and slide order, with speaker notes and simple animations through a checked slide copy. Built and checked live on a disposable presentation, except layout changes; embedded video proved impossible through PowerPoint on the web. A two-editor check with the user remains. [Scope](docs/active-spikes/powerpoint-cli-expansion.md); [tasks](docs/active-spikes/powerpoint-cli-expansion.todo.md).
 
 ## Recently completed
 - Google Sheets and Slides reading (closed 2026-11-25): spreadsheet structure, formulas, formats and cell details, and a read-only Slides capability. Read live on two spreadsheets and a 28-slide presentation; formulas, charts, tables and title placeholders are tested only on synthetic data, and a new spike opens if one fails. [History](docs/archive/google-sheets-slides-reading.md); [checks](docs/archive/google-sheets-slides-reading.todo.md).
