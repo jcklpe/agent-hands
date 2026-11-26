@@ -1,0 +1,98 @@
+"""Bounded Eventbrite HTTPS transport and local macOS Keychain access."""
+import json
+import re
+import ssl
+import subprocess
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import build_opener, HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request
+
+
+class Error(ValueError):
+    pass
+
+
+class ProviderError(Error):
+    def __init__(self, status, method, path):
+        self.status = status
+        super().__init__(f"Eventbrite HTTP {status} for {method} {path.split('?')[0]}. Check access and the request status before retrying.")
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[1-9][0-9]*', value):
+        raise Error("An explicit positive numeric Eventbrite ID is required.")
+    return value
+
+
+def token(profile):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', profile):
+        raise Error("Invalid Keychain account alias.")
+    if sys.platform != 'darwin':
+        raise Error("This credential backend requires macOS Keychain.")
+    result = subprocess.run(['/usr/bin/security', 'find-generic-password', '-a', profile,
+                             '-s', 'org.agent-hands.eventbrite', '-w'], capture_output=True)
+    if result.returncode:
+        raise Error("Keychain item missing or inaccessible. See setup-eventbrite/SKILL.md.")
+    secret = result.stdout.decode().strip()
+    if not re.fullmatch(r'[A-Za-z0-9._~-]+', secret):
+        raise Error("Invalid Eventbrite private token in Keychain.")
+    return secret
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+class API:
+    def __init__(self, secret):
+        self.secret = secret
+        # Configure a verified client context explicitly. The default context factory
+        # can inherit a TLS session-key log path from the calling shell.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_default_certs()
+        self.opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
+
+    def call(self, path, body=None):
+        req = Request("https://www.eventbriteapi.com/v3/" + path,
+                      data=None if body is None else json.dumps(body).encode(),
+                      headers={'Authorization': 'Bearer ' + self.secret,
+                               'Content-Type': 'application/json', 'Accept': 'application/json'})
+        try:
+            with self.opener.open(req, timeout=30) as response:
+                result = json.load(response)
+        except HTTPError as exc:
+            raise ProviderError(exc.code, req.get_method(), path) from None
+        except (URLError, OSError, ValueError) as exc:
+            raise Error(f"Eventbrite transport or response failure ({type(exc).__name__}).") from None
+        if not isinstance(result, dict):
+            raise Error("Unexpected Eventbrite response.")
+        return result
+
+    def items(self, path, key):
+        result, seen = [], set()
+        page = 1
+        query = {}
+        while True:
+            payload = self.call(path + ('?' + urlencode(query) if query else ''))
+            rows = payload.get(key)
+            info = payload.get('pagination')
+            if not isinstance(rows, list) or not isinstance(info, dict):
+                raise Error("Incomplete Eventbrite list response.")
+            for row in rows:
+                row_id = identifier(row['id'])
+                if row_id in seen:
+                    raise Error("Duplicate item across pages. Refresh the list.")
+                seen.add(row_id)
+                result.append(row)
+            more = info.get('has_more_items')
+            if more is None and isinstance(info.get('page_count'), int):
+                more = page < info['page_count']
+            if more is False:
+                return result
+            if more is not True or not rows:
+                raise Error("Incomplete Eventbrite pagination.")
+            page += 1
+            cursor = info.get('continuation')
+            query = {'continuation': cursor} if cursor else {'page': page}
