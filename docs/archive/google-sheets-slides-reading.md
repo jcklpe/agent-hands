@@ -1,9 +1,11 @@
 ---
-attention: live
-status: implemented
+attention: historical
+status: closed
 reviewed: 2026-11-25
 ---
 # Google Sheets and Slides reading
+Historical record. Closed 2026-11-25 under D15. Stable slug: `google-sheets-slides-reading`. Current operation belongs to [use-google-sheets](../../use-google-sheets/SKILL.md) and [use-google-slides](../../use-google-slides/SKILL.md). Task states and instructions below are as they stood at closure. No successor spike is open; a new one opens if a formula, chart, table or title placeholder reads wrongly.
+
 [Tasks](google-sheets-slides-reading.todo.md). Slug: `google-sheets-slides-reading`. Promoted on 2026-11-25 from two captured notes when the user asked to tackle both: richer Sheets extraction, because the reader returned values without formulas, styles, charts or workbook metadata, and richer Slides reading, because Drive offered only metadata and PDF export.
 
 ## What is built
