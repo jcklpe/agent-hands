@@ -1,14 +1,15 @@
 ---
 attention: live
-reviewed: 2026-11-25
+reviewed: 2026-11-26
 ---
 # PowerPoint editing beyond text tasks
 [Scope and choices](powerpoint-cli-expansion.md). Opened 2026-11-25. Slug: `powerpoint-cli-expansion`.
 
 ## To Do
-- [ ] Live: with the presentation open in a second editor, see that changes appear there and that an edit to another slide survives.
 
 ## Done
+- [x] Live: with the presentation open in a second editor, see that changes appear there and that an edit to another slide survives.
+  - 2026-11-26: with the user's own editor open, a find-and-replace on slide 2's note box saved, passed its check in the download and appeared in their editor without a reload. The user then typed a new paragraph on slide 3. The next read showed both edits with the saved file matching the open deck, and verifying the plan again still passed while naming slide 3 as changed outside it.
 - [x] Live: inspect and render a disposable presentation. Needs the user to choose or approve one.
   - 2026-11-25: the approved earlier test deck no longer existed. With the user's approval, a hand-built synthetic deck was uploaded to the top of their OneDrive and prepared. The first read failed until layouts were read in their own batch.
 - [x] Live: apply direct changes of every kind to it and check the download.

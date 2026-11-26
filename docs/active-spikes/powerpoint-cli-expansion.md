@@ -1,7 +1,7 @@
 ---
 attention: live
 status: implemented
-reviewed: 2026-11-25
+reviewed: 2026-11-26
 ---
 # PowerPoint editing beyond text
 [Tasks](powerpoint-cli-expansion.todo.md). Slug: `powerpoint-cli-expansion`. Captured 2026-11-18 when the editing at hand moved to another platform, and promoted on 2026-11-25 when the user asked to build it if it was possible. It follows [PowerPoint live editing](../archive/powerpoint-live-editing.md), which delivered single text replacements.
@@ -34,6 +34,7 @@ Tested on 2026-11-25 on a hand-built synthetic presentation uploaded for the pur
 - The saved file has slide numbers but not the creation part of slide identities, and a deleted slide's number goes to the next new slide. Verification allows that, and plans that add or delete slides are never reported as unchanged.
 - Notes and animations through a checked copy worked: the copy kept its layout, shapes, formatting, picture and position, and the deck kept its four layouts.
 - Embedded video is not possible this way. An inserted copy came back with the video file dropped and its link turned into a broken external path. The check caught it four times and kept the original each time. The video operation was removed, and copies of slides that hold media are refused.
+- With the presentation open in the user's own editor on 2026-11-26, an applied change appeared there without a reload, and the user's later edit to another slide was kept. Verifying the plan afterwards named that slide as changed outside the plan.
 
 ## Limits
 A local or synchronized PPTX file is not a target: writing its bytes does not update an open editor, and only the cloud route is built. Charts, SmartArt, shapes inside groups, masters, themes, comments, transitions, video and other animation effects are outside this work. Changes to the same slide by someone else at the moment of sending can still race.
