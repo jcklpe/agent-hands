@@ -1,8 +1,11 @@
 ---
-attention: live
+attention: historical
+status: closed
 reviewed: 2026-11-26
 ---
 # PowerPoint editing beyond text tasks
+Historical record. Closed 2026-11-26 under D17. Stable slug: `powerpoint-cli-expansion`. Current operation belongs to [use-powerpoint-presentations](../../use-powerpoint-presentations/SKILL.md) and its [change file reference](../../use-powerpoint-presentations/references/changes.md). Task states and instructions below are as they stood at closure. No successor spike is open; layout changes remain untested on a deck PowerPoint created.
+
 [Scope and choices](powerpoint-cli-expansion.md). Opened 2026-11-25. Slug: `powerpoint-cli-expansion`.
 
 ## To Do
