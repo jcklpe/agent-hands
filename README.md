@@ -36,7 +36,7 @@ The names below group related reads, writes, and comments where implemented. A `
 
 | Provider | Skill | Supported operations |
 | --- | --- | --- |
-| Eventbrite | [use-eventbrite](use-eventbrite/SKILL.md) | Create or copy standalone drafts, edit event details and tickets, and verify by ID. [Setup](setup-eventbrite/SKILL.md) uses macOS Keychain. Live-account validation is pending. |
+| Eventbrite | [use-eventbrite](use-eventbrite/SKILL.md) | Create or copy standalone drafts, edit event details and tickets, and verify by ID. [Setup](setup-eventbrite/SKILL.md) uses a private local .env file. Live-account validation is pending. |
 | Google | [use-gmail](use-gmail/SKILL.md) | Read/search/export mail and attachments, create drafts for manual sending, label/archive exact targets, rescue Spam, and manage limited filters. |
 | Google | [use-google-calendar](use-google-calendar/SKILL.md) | List calendars, find/export events, and create/update events with calendar and notification controls. |
 | Google | [use-google-contacts](use-google-contacts/SKILL.md) | Look up names and email addresses in saved and other contacts; read-only. |

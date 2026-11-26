@@ -1,8 +1,9 @@
-"""Bounded Eventbrite HTTPS transport and local macOS Keychain access."""
+"""Bounded Eventbrite HTTPS transport and local provider credential access."""
 import json
 import re
 import ssl
-import subprocess
+import os
+from pathlib import Path
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -27,16 +28,25 @@ def identifier(value):
 
 def token(profile):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', profile):
-        raise Error("Invalid Keychain account alias.")
-    if sys.platform != 'darwin':
-        raise Error("This credential backend requires macOS Keychain.")
-    result = subprocess.run(['/usr/bin/security', 'find-generic-password', '-a', profile,
-                             '-s', 'org.agent-hands.eventbrite', '-w'], capture_output=True)
-    if result.returncode:
-        raise Error("Keychain item missing or inaccessible. See setup-eventbrite/SKILL.md.")
-    secret = result.stdout.decode().strip()
-    if not re.fullmatch(r'[A-Za-z0-9._~-]+', secret):
-        raise Error("Invalid Eventbrite private token in Keychain.")
+        raise Error("Invalid local profile name.")
+    shared = Path(__file__).resolve().parents[2] / 'setup-agent-hands/scripts'
+    if str(shared) not in sys.path:
+        sys.path.insert(0, str(shared))
+    from private_settings import env_values, safe
+
+    config = Path(os.environ.get('AGENT_HANDS_STATE_DIR', Path.home() / '.agent-hands')) / 'eventbrite/config'
+    filename = '.env' if profile == 'default' else '.env.' + profile
+    path = safe(config / filename)
+    secret = os.environ.get('EVENTBRITE_PRIVATE_TOKEN') if profile == 'default' else None
+    if secret is None and path.exists():
+        for item in (config, path):
+            if item.stat().st_uid != os.getuid() or item.stat().st_mode & 0o077:
+                raise Error("Eventbrite configuration requires an owner-only directory and file.")
+        if not path.is_file():
+            raise Error("Expected an Eventbrite .env file.")
+        secret = env_values(path).get('EVENTBRITE_PRIVATE_TOKEN')
+    if not secret or not re.fullmatch(r'[A-Za-z0-9._~-]+', secret):
+        raise Error("Missing or invalid local Eventbrite private token. See setup-eventbrite/SKILL.md.")
     return secret
 
 

@@ -335,6 +335,21 @@ class DraftTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'owner-only'):
             self.call('receipts')
 
+    def test_private_env_profiles(self):
+        config = self.root / 'eventbrite/config'
+        config.mkdir(parents=True, mode=0o700)
+        path = config / '.env.team'
+        path.write_text('EVENTBRITE_PRIVATE_TOKEN=synthetic-file-value')
+        path.chmod(0o600)
+        with patch.dict(os.environ, {'EVENTBRITE_PRIVATE_TOKEN': 'synthetic-env-value'}):
+            self.assertEqual(cli.token('default'), 'synthetic-env-value')
+            self.assertEqual(cli.token('team'), 'synthetic-file-value')
+            with self.assertRaises(Error):
+                cli.token('missing')
+            path.chmod(0o644)
+            with self.assertRaisesRegex(Error, 'owner-only'):
+                cli.token('team')
+
     def test_account_switch_and_redirect(self):
         key = self.plan('create', EVENT)
         self.service.account = '9'

@@ -104,7 +104,7 @@ def apply(db, api, profile, key, *, reconcile=False):
 
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
-    root.add_argument('--profile', default='default', help='Local Keychain account alias')
+    root.add_argument('--profile', default='default', help='Local .env profile name')
     cmds = root.add_subparsers(dest='command', required=True)
     cmds.add_parser('whoami')
     cmds.add_parser('organizations')
