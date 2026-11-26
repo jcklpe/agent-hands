@@ -39,6 +39,8 @@ def transcribe(args):
     if not args.whole and args.start is None:
         raise Refusal("range_required", "Choose a range with --start and --end or --duration, or pass --whole for the entire recording.")
     settings = core.load_settings()
+    if args.engine:
+        settings["engine"] = args.engine
     if args.model:
         settings["model"] = args.model
     name, spec, _directory, python, engine_manifest = core.installed_engine(settings["engine"])
@@ -138,6 +140,7 @@ def main():
     parser.add_argument("--out-dir", help="Existing directory for the transcript files; defaults to the recording's directory.")
     parser.add_argument("--srt", action="store_true", help="Also write subtitles.")
     parser.add_argument("--replace", action="store_true", help="Overwrite existing transcript files.")
+    parser.add_argument("--engine", help="A different installed engine for this run only; pair it with a model in that engine's format.")
     parser.add_argument("--model", help="A different prepared model for this run only.")
     parser.add_argument("--timeout", type=float, help="Stop the engine after this many seconds.")
     args = parser.parse_args()

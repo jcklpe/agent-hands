@@ -199,6 +199,60 @@ class Runs(Harness):
         self.assertEqual((self.media / "talk.transcript.md").read_text(), "someone else's file")
 
 
+FAKE_WHISPER_CLI = r'''#!{python}
+"""Stands in for whisper-cli: records its arguments and writes whisper.cpp's JSON shape."""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if "--help" in args:
+    sys.exit(0)
+prefix = Path(args[args.index("-of") + 1])
+Path(str(prefix) + ".json").write_text(json.dumps({{"result": {{"language": "en"}}, "transcription": [{{"offsets": {{"from": 500, "to": 1500}}, "text": " Native line."}}], "args": args}}))
+print("ggml_metal_init: found device", file=sys.stderr)
+print("whisper_print_timings:     load time =   250.00 ms", file=sys.stderr)
+print("whisper_print_timings:    total time =  1250.00 ms", file=sys.stderr)
+'''
+
+
+class NativeEngine(Harness):
+    def setUp(self):
+        super().setUp()
+        directory = self.state / "engines" / "whisper-cpp-1.9.5"
+        (directory / "bin").mkdir(parents=True)
+        cli = directory / "bin" / "whisper-cli"
+        cli.write_text(FAKE_WHISPER_CLI.format(python=sys.executable))
+        cli.chmod(0o755)
+        (directory / "engine.json").write_text(json.dumps({"engine": "whisper-cpp-1.9.5", "lock_sha256": core.lock_digest("whisper-cpp"), "complete": True}))
+        self.model = self.state / "models" / "example--whisper.cpp--ggml-test@0123456789ab"
+        self.model.mkdir(parents=True)
+        (self.model / "ggml-test.bin").write_bytes(b"weights")
+        (self.model / "model.json").write_text(json.dumps({"repo": "example/whisper.cpp", "revision": "0" * 40, "format": "ggml", "complete": True, "files": [{"name": "ggml-test.bin", "size": 7, "verified_sha256": "x"}]}))
+
+    def test_whisper_cpp_output_and_settings_are_translated(self):
+        code, result, _ = self.transcribe("--start", "1", "--end", "3", "--engine", "whisper-cpp-1.9.5", "--model", self.model.name)
+        self.assertEqual(result["status"], "transcribed", result)
+        document = json.loads((self.media / "talk.transcript.json").read_text())
+        self.assertEqual([(s["start"], s["end"], s["text"]) for s in document["segments"]], [(1.5, 2.5, "Native line.")])
+        self.assertEqual((document["engine"]["id"], document["engine"]["device"]), ("whisper-cpp-1.9.5", "metal"))
+        self.assertEqual((document["timing"]["engine_load_s"], document["timing"]["engine_inference_s"]), (0.25, 1.0))
+
+    def test_whisper_cpp_flags_and_refusals(self):
+        sys.path.insert(0, str(core.engine_source("whisper-cpp")))
+        import runner
+        self.assertEqual(runner.flags({"language": "en", "temperature": 0.0}), ["-l", "en", "-bs", "1", "-tp", "0.0", "-nf"])
+        self.assertEqual(runner.flags({"temperature": [0.0, 0.2, 0.4], "condition_on_previous_text": False, "device": "cpu"})[2:], ["-bs", "1", "-tp", "0.0", "-tpi", "0.2", "-mc", "0", "-ng"])
+        with self.assertRaises(SystemExit):
+            runner.flags({"compression_ratio_threshold": 2.4})
+        with self.assertRaises(SystemExit):
+            runner.flags({"temperature": [0.0, 0.2, 0.5]})
+        sys.path.remove(str(core.engine_source("whisper-cpp")))
+        sys.modules.pop("runner", None)
+
+    def test_model_format_must_match_the_engine(self):
+        code, result, _ = self.transcribe("--start", "0", "--end", "1", "--engine", "whisper-cpp-1.9.5")
+        self.assertEqual(result["status"], "model_engine_mismatch")
+
+
 class Cleanup(Harness):
     def setup(self, *args):
         result = subprocess.run([sys.executable, str(SETUP), *args], env=self.env, capture_output=True, text=True, timeout=60)

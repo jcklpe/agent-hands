@@ -29,7 +29,15 @@ HF = "https://huggingface.co"
 ENGINES = {
     "mlx-whisper": {
         "version": "0.4.3",
+        "kind": "python",
         "format": "mlx",
+        "platforms": [("Darwin", "arm64")],
+        "devices": ["gpu", "cpu"],
+    },
+    "whisper-cpp": {
+        "version": "1.9.5",
+        "kind": "native",
+        "format": "ggml",
         "platforms": [("Darwin", "arm64")],
         "devices": ["gpu", "cpu"],
     },
@@ -261,7 +269,14 @@ def engine_source(name):
 
 
 def lock_digest(name):
-    return sha256_file(engine_source(name) / "uv.lock")
+    """Fingerprint everything that defines an engine install: its lock file and, for built engines, its pinned source."""
+    lock, source = engine_source(name) / "uv.lock", engine_source(name) / "source.json"
+    if not source.is_file():
+        return sha256_file(lock)
+    digest = hashlib.sha256()
+    for path in (lock, source):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    return digest.hexdigest()
 
 
 def engine_dir(engine_id):
@@ -292,9 +307,14 @@ def installed_engine(engine_id):
         raise Refusal("engine_not_installed", f"{engine_id} is not installed. Preview its installation with `transcription.py engine {name}`.")
     if manifest.get("lock_sha256") != lock_digest(name):
         raise Refusal("engine_out_of_date", f"{engine_id} was installed from a different lock file. Reinstall it with `transcription.py engine {name} --execute`.")
-    python = engine_python(directory)
-    if not python.exists():
-        raise Refusal("engine_incomplete", f"{engine_id} has no Python environment. Reinstall it.")
+    if spec["kind"] == "native":
+        if not (directory / "bin").is_dir():
+            raise Refusal("engine_incomplete", f"{engine_id} has no built program. Reinstall it.")
+        python = Path(sys.executable)
+    else:
+        python = engine_python(directory)
+        if not python.exists():
+            raise Refusal("engine_incomplete", f"{engine_id} has no Python environment. Reinstall it.")
     return name, spec, directory, python, manifest
 
 
@@ -315,10 +335,11 @@ def locked_packages(name):
 
 # Models
 
-def model_name(repo, revision):
+def model_name(repo, revision, file=None):
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[\w.-]+", repo):
         raise Refusal("invalid_model", "Model must be a Hugging Face repository such as owner/name.")
-    return repo.replace("/", "--") + "@" + revision[:12]
+    stem = "--" + Path(file).stem if file else ""
+    return repo.replace("/", "--") + stem + "@" + revision[:12]
 
 
 def model_dir(name):
@@ -350,20 +371,26 @@ def http_json(url):
         raise Refusal("network_unavailable", "Could not reach Hugging Face: " + str(getattr(error, "reason", error)))
 
 
-def model_files(siblings):
+def model_files(siblings, file=None):
     names = {s["rfilename"] for s in siblings}
+    if file:
+        if file not in names:
+            raise Refusal("unsupported_model", "That file is not in this repository revision.")
+        if re.fullmatch(r"ggml-[\w.-]+\.bin", file) and "encoder" not in file:
+            return "ggml", [file]
+        raise Refusal("unsupported_model", "A single selected file must be a whisper.cpp ggml-*.bin model.")
     weights = [n for n in ("model.safetensors", "weights.safetensors", "weights.npz") if n in names]
     if "config.json" in names and weights:
         return "mlx", ["config.json", weights[0]]
-    raise Refusal("unsupported_model", "This repository is not a recognized MLX Whisper model (config.json plus weights).")
+    raise Refusal("unsupported_model", "This repository is not a recognized MLX Whisper model; for a whisper.cpp repository, select one ggml-*.bin with --file.")
 
 
-def plan_model(repo, revision):
+def plan_model(repo, revision, file=None):
     info = http_json(f"{HF}/api/models/{repo}/revision/{revision}?blobs=true")
     full = info.get("sha")
     if not full or not re.fullmatch(r"[0-9a-f]{40}", full):
         raise Refusal("model_lookup_failed", "Hugging Face did not report a revision for this model.")
-    fmt, wanted = model_files(info.get("siblings", []))
+    fmt, wanted = model_files(info.get("siblings", []), file)
     files = []
     for sibling in info["siblings"]:
         if sibling["rfilename"] in wanted:
@@ -373,7 +400,8 @@ def plan_model(repo, revision):
     return {
         "repo": repo,
         "revision": full,
-        "name": model_name(repo, full),
+        "name": model_name(repo, full, file),
+        "file": file,
         "format": fmt,
         "files": sorted(files, key=lambda f: f["name"]),
         "bytes": sum(f["size"] or 0 for f in files),
@@ -596,6 +624,11 @@ def remove_inactive_run(run_id):
 
 # Engine execution
 
+def engine_dir_for(name):
+    spec = ENGINES[name]
+    return engine_dir(f"{name}-{spec['version']}")
+
+
 def run_engine(python, name, audio, model, options, timeout, workdir, on_line=progress):
     """Run the locked engine offline with its caches inside the run, and return its normalized JSON."""
     out = workdir / "recognition.json"
@@ -613,7 +646,7 @@ def run_engine(python, name, audio, model, options, timeout, workdir, on_line=pr
         "PYTHONDONTWRITEBYTECODE": "1",
     })
     runner = engine_source(name) / "runner.py"
-    command = [str(python), "-I", str(runner), "--audio", str(audio), "--model", str(model), "--out", str(out), "--options", json.dumps(options)]
+    command = [str(python), "-I", str(runner), "--engine-dir", str(engine_dir_for(name)), "--audio", str(audio), "--model", str(model), "--out", str(out), "--options", json.dumps(options)]
     child = subprocess.Popen(command, env=env, cwd=workdir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
     deadline = time.monotonic() + timeout if timeout else None
     lines = []

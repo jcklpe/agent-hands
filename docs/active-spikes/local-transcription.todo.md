@@ -45,16 +45,22 @@ Private input location belongs in the user's receiving prompt or private context
   - 2026-11-26: README rows, a runtime storage row and an optional `link-skills.py` entrypoint for both skills. The links were previewed only; installing them is the user's choice.
 - [x] Report validated platforms, chosen configuration, transcript path, remaining limits and user QA needed. Do not claim Windows/Linux support from Mac tests.
   - 2026-11-26: reported to the user in the conversation: validated only on this M1 Pro, settings still name the tiny smoke-test model, the excerpt transcript is private and awaits review, and the second engine is not compared.
+- [x] Compare a second backend only after the first works, with equivalent input/model/settings where possible. Label unmatched configurations rather than claiming an apples-to-apples speed result.
+  - 2026-11-26: whisper.cpp 1.9.5 built with Metal and run on the same 45-second excerpt with the equivalent turbo model and settings. Warm runs matched MLX at about 2.1 s of recognition; whisper.cpp's first run spent about 16 s on macOS shader compilation. The transcripts differed in one word and the final phrase at the cut. Install size was 17 MB against 452 MB. Details are in the concept document's engine comparison.
+- [x] Unplanned: work around this Mac's incomplete Command Line Tools C++ headers.
+  - 2026-11-26: the first whisper.cpp build failed on `#include <array>`. The Command Line Tools' header folder held 11 entries; the SDK's held 183. Setup probes the compiler and, only when the probe fails and the SDK headers work, builds with `-nostdinc++ -isystem <SDK>/usr/include/c++/v1`.
+- [x] Unplanned: keep existing engine installs valid when engine definitions gained pinned source files.
+  - 2026-11-26: fingerprinting the lock file together with `source.json` changed MLX Whisper's fingerprint and marked it out of date. Engines without pinned source keep the plain lock-file hash.
 
 ## Implementation tasks
-- [ ] Compare a second backend only after the first works, with equivalent input/model/settings where possible. Label unmatched configurations rather than claiming an apples-to-apples speed result.
+None open.
 
 ## Later, outside first delivery
 Full private recording transcription; diarization; live recording; cloud backends; MCP exposure; broader hardware benchmarks. These are not prerequisites to a useful first tool.
 
 ## Ready for human QA
-- Read the 45-second excerpt transcript against the recording and judge whether large-v3-turbo should become the default model. Settings still name the tiny model from the smoke test.
+- Listen to 10:24–10:30 and 10:41–10:45 of the excerpt to settle the two places the engines disagree, then choose the default engine with large-v3-turbo. Settings still name the tiny model from the smoke test.
 - Try the setup commands' previews and messages and say whether anything is unclear.
 
 ## Current state
-The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3. Both models are prepared locally; no transcript or audio is in the repository. Open: comparing a second engine, choosing the default model after review, and every platform other than macOS on Apple silicon.
+The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3 and with whisper.cpp 1.9.5. Both models are prepared locally; no transcript or audio is in the repository. whisper.cpp 1.9.5 is built and compared on the same excerpt. Open: choosing the default engine and model after the user's review, and every platform other than macOS on Apple silicon.

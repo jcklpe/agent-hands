@@ -14,7 +14,7 @@ uv run --project setup-transcription --locked python transcribe-media/scripts/tr
 
 - Choose a range with `--start` plus `--end` or `--duration`, as seconds or `[hh:]mm:ss`, or pass `--whole`. One of them is required. The range is cut from the original file before recognition, so a short excerpt of a long video stays quick.
 - `--out-dir DIR` writes to an existing directory instead of beside the recording. `--srt` adds subtitles. `--replace` overwrites existing transcript files; otherwise they are refused before any work starts.
-- `--model NAME` uses another prepared model for this run only. `--timeout SECONDS` stops the engine if it runs too long.
+- `--engine ID` and `--model NAME` use another installed engine or prepared model for this run only; the model must be in that engine's format. `--timeout SECONDS` stops the engine if it runs too long.
 
 Transcribe a long private recording in full only when the user asked for the whole thing. For trying settings or models, use a 30–60 second excerpt.
 
@@ -31,4 +31,4 @@ The transcript is unedited machine recognition. Speakers are not identified, and
 The command prints JSON. `transcribed` (exit 0) lists the published files, segment count, timings and memory. A refusal (exit 2) names its reason, for example `range_required`, `output_exists`, `model_not_prepared`, `engine_not_installed`, `engine_failed` or `engine_timeout`; none of these writes a transcript. `partially_published` or `not_published` (exit 3) says which files were written and which were not. `cancelled` (exit 130) means Ctrl-C or a termination signal stopped the run before anything was published.
 
 ## Evidence and limits
-On 2026-11-26, on an M1 Pro with 16 GB, a 13-second synthetic clip took 4.5 seconds with the tiny model. A 45-second excerpt of a real talk took 6.9 seconds with large-v3-turbo: 0.9 seconds to load the model, 3.9 seconds of recognition, and 2.5 GB peak GPU memory. That model load came right after the download, so a first run after a restart will load more slowly; it was not measured. Short excerpts do not establish how long recordings behave, and no quality ranking against other engines has been made.
+On 2026-11-26, on an M1 Pro with 16 GB, a 13-second synthetic clip took 4.5 seconds with the tiny model. A 45-second excerpt of a real talk took 6.9 seconds with large-v3-turbo: 0.9 seconds to load the model, 3.9 seconds of recognition, and 2.5 GB peak GPU memory. Once warm, the same excerpt took 3.7 seconds with MLX Whisper and 3.0–3.3 seconds with whisper.cpp, both about 2.1 seconds of recognition, and the two transcripts differed by one word and a final phrase at the cut. whisper.cpp's very first run took 20 seconds while macOS compiled its GPU shaders. Loading after a restart was not measured, and one short excerpt establishes neither long-recording behaviour nor a quality ranking.

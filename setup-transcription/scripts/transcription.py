@@ -67,6 +67,9 @@ def engine(args):
     existing = core.read_json(directory / "engine.json")
     packages, size = core.locked_packages(args.name)
     plan = {"engine": engine_id, "directory": str(directory), "lock_sha256": lock, "packages": packages, "approximate_download_mb": round(size / 1e6), "source": "PyPI through uv, exactly as locked", "free_gb": core.free_gb(directory)}
+    source = core.read_json(core.engine_source(args.name) / "source.json")
+    if source:
+        plan.update(source="pinned source archive, compiled here; the packages above are build tools, removed after the build", archive={k: source[k] for k in ("archive", "tag", "commit", "sha256", "license")}, build_flags=source["cmake"])
     if existing and existing.get("complete") and existing.get("lock_sha256") == lock:
         return core.emit({"status": "unchanged", **plan, "installed_at": existing.get("installed_at")})
     if not args.execute:
@@ -74,31 +77,103 @@ def engine(args):
     core.private_dir(directory)
     with contextlib.suppress(FileNotFoundError):
         (directory / "engine.json").unlink()
-    core.progress(f"Installing {engine_id} from its lock file (about {plan['approximate_download_mb']} MB to download)")
-    env = core.clean_env({"UV_PROJECT_ENVIRONMENT": str(directory / "venv")})
-    for key in ("UV_CACHE_DIR",):
-        if key in os.environ:
-            env[key] = os.environ[key]
-    result = subprocess.run(["uv", "sync", "--locked", "--project", str(core.engine_source(args.name))], env=env, stderr=sys.stderr, stdout=sys.stderr)
-    if result.returncode:
-        raise Refusal("engine_install_failed", "uv could not create the locked environment. Nothing was marked installed; running this again retries.")
-    check = subprocess.run([str(core.engine_python(directory)), "-I", str(core.engine_source(args.name) / "runner.py"), "--check"], env=core.clean_env(), capture_output=True, text=True, timeout=300)
+    extra = {}
+    if spec["kind"] == "native":
+        extra["build_flags"] = build_native(args.name, directory, source)
+        python = Path(sys.executable)
+    else:
+        core.progress(f"Installing {engine_id} from its lock file (about {plan['approximate_download_mb']} MB to download)")
+        uv_sync(args.name, directory / "venv")
+        python = core.engine_python(directory)
+    runner = core.engine_source(args.name) / "runner.py"
+    check = subprocess.run([str(python), "-I", str(runner), "--engine-dir", str(directory), "--check"], env=core.clean_env(), capture_output=True, text=True, timeout=300)
     verified = core.parse_json(check.stdout) if check.returncode == 0 else None
     if not verified:
-        raise Refusal("engine_check_failed", "The environment was created but the engine did not start.", engine_messages=check.stderr.strip().splitlines()[-3:])
-    manifest = {"engine": engine_id, "lock_sha256": lock, "installed_at": core.now(), "complete": True, "check": verified}
+        raise Refusal("engine_check_failed", "The engine was set up but did not start.", engine_messages=check.stderr.strip().splitlines()[-3:])
+    manifest = {"engine": engine_id, "lock_sha256": lock, "installed_at": core.now(), "complete": True, "check": verified, **extra}
     core.write_atomic(directory / "engine.json", json.dumps(manifest, indent=2) + "\n")
     return core.emit({"status": "installed", **plan, "check": verified})
 
 
+def uv_sync(name, environment):
+    env = core.clean_env({"UV_PROJECT_ENVIRONMENT": str(environment)})
+    if "UV_CACHE_DIR" in os.environ:
+        env["UV_CACHE_DIR"] = os.environ["UV_CACHE_DIR"]
+    result = subprocess.run(["uv", "sync", "--locked", "--project", str(core.engine_source(name))], env=env, stderr=sys.stderr, stdout=sys.stderr)
+    if result.returncode:
+        raise Refusal("engine_install_failed", "uv could not create the locked environment. Nothing was marked installed; running this again retries.")
+
+
+def cxx_header_fallback(build):
+    """Use the macOS SDK's C++ headers when the Command Line Tools' own copy is incomplete, which breaks every C++ build."""
+    if sys.platform != "darwin":
+        return []
+    probe = build / "probe.cpp"
+    probe.write_text("#include <array>\nint main() { return 0; }\n")
+    compiler = shutil.which("c++") or "c++"
+    if subprocess.run([compiler, "-fsyntax-only", str(probe)], capture_output=True).returncode == 0:
+        return []
+    sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    headers = Path(sdk) / "usr/include/c++/v1"
+    fallback = ["-nostdinc++", "-isystem", str(headers)]
+    if not sdk or subprocess.run([compiler, *fallback, "-fsyntax-only", str(probe)], capture_output=True).returncode:
+        raise Refusal("compiler_broken", "The C++ compiler cannot find its standard headers, even in the macOS SDK. Reinstalling the Xcode Command Line Tools usually fixes this.")
+    core.progress("The Command Line Tools' C++ headers are incomplete; building with the macOS SDK's copy instead")
+    return ["-DCMAKE_CXX_FLAGS=" + " ".join(fallback)]
+
+
+def build_native(name, directory, source):
+    """Download the pinned archive, check its hash, compile the one program needed and remove the build tree and tools."""
+    archive = directory / "source.tar.gz"
+    if archive.exists() and core.sha256_file(archive) != source["sha256"]:
+        archive.unlink()
+    if not archive.exists():
+        core.progress(f"Downloading {source['archive']}")
+        core.download(source["archive"], archive, None, core.progress)
+    if archive.stat().st_size > source["max_bytes"] or core.sha256_file(archive) != source["sha256"]:
+        archive.unlink()
+        raise Refusal("source_mismatch", "The source archive is not the pinned one; it was removed.")
+    tools, build = directory / "build-tools", directory / "build"
+    shutil.rmtree(build, ignore_errors=True)
+    core.private_dir(build)
+    core.progress("Installing the locked build tools")
+    uv_sync(name, tools)
+    import tarfile
+    with tarfile.open(archive) as bundle:
+        bundle.extractall(build, filter="data")
+    roots = [p for p in build.iterdir() if p.is_dir()]
+    if len(roots) != 1:
+        raise Refusal("source_mismatch", "The source archive did not contain one project folder.")
+    cmake = tools / ("Scripts/cmake.exe" if os.name == "nt" else "bin/cmake")
+    env = core.clean_env()
+    flags = list(source["cmake"]) + cxx_header_fallback(build)
+    core.progress("Configuring the build")
+    steps = [[str(cmake), "-S", str(roots[0]), "-B", str(build / "out"), *flags], [str(cmake), "--build", str(build / "out"), "--target", source["target"], "--config", "Release", "-j", str(os.cpu_count() or 4)]]
+    for step in steps:
+        result = subprocess.run(step, env=env, capture_output=True, text=True)
+        if result.returncode:
+            raise Refusal("engine_build_failed", "The build failed; the engine was not marked installed.", build_messages=(result.stdout + result.stderr).strip().splitlines()[-5:])
+        core.progress("Built" if "--build" in step else "Compiling")
+    built = next((build / "out").rglob(source["target"] + (".exe" if os.name == "nt" else "")), None)
+    if not built:
+        raise Refusal("engine_build_failed", "The build finished without producing " + source["target"] + ".")
+    bin_dir = core.private_dir(directory / "bin")
+    shutil.copy2(built, bin_dir / built.name)
+    os.chmod(bin_dir / built.name, 0o700)
+    shutil.rmtree(build, ignore_errors=True)
+    shutil.rmtree(tools, ignore_errors=True)
+    return flags
+
+
 def model(args):
-    plan = core.plan_model(args.repo, args.revision)
+    plan = core.plan_model(args.repo, args.revision, args.file)
     final = core.model_dir(plan["name"])
     if (final / "model.json").is_file():
         return core.emit({"status": "unchanged", "name": plan["name"], "directory": str(final)})
     preview = {**plan, "approximate_mb": round(plan["bytes"] / 1e6), "directory": str(final), "free_gb": core.free_gb(final)}
     if not args.execute:
-        return core.emit({"status": "preview", **preview, "execute": f"transcription.py model {plan['repo']} --revision {plan['revision']} --execute"})
+        selected = f" --file {plan['file']}" if plan["file"] else ""
+        return core.emit({"status": "preview", **preview, "execute": f"transcription.py model {plan['repo']} --revision {plan['revision']}{selected} --execute"})
     if not plan["pinned"]:
         raise Refusal("revision_not_pinned", "Execute needs the full revision shown in the preview, so the download cannot drift.", revision=plan["revision"])
     core.fetch_model(plan)
@@ -167,6 +242,7 @@ def main():
     p = sub.add_parser("model", help="Preview or download a pinned model revision.")
     p.add_argument("repo")
     p.add_argument("--revision", required=True)
+    p.add_argument("--file", help="One ggml-*.bin file, for whisper.cpp repositories that hold several models.")
     p.add_argument("--execute", action="store_true")
     p = sub.add_parser("configure", help="Preview or write the complete settings file.")
     p.add_argument("--engine")

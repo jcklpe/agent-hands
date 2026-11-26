@@ -2,7 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
-- Local transcription (slug `local-transcription`, opened 2026-11-26): offline transcription of a chosen range of a recording through [setup-transcription](setup-transcription/SKILL.md) and [transcribe-media](transcribe-media/SKILL.md), with MLX Whisper on Apple silicon. The first setup, transcription and cleanup path works on an M1 Pro; the user's review of a short excerpt, the default model and a second-engine comparison remain. [Design](docs/active-spikes/local-transcription.md); [tasks](docs/active-spikes/local-transcription.todo.md).
+- Local transcription (slug `local-transcription`, opened 2026-11-26): offline transcription of a chosen range of a recording through [setup-transcription](setup-transcription/SKILL.md) and [transcribe-media](transcribe-media/SKILL.md), with MLX Whisper and whisper.cpp on Apple silicon. Both engines work on an M1 Pro and were compared on one short excerpt; the user's review and the choice of default engine and model remain. [Design](docs/active-spikes/local-transcription.md); [tasks](docs/active-spikes/local-transcription.todo.md).
 
 ## Recently completed
 - PowerPoint editing beyond text (closed 2026-11-26): change files for text, formatting, position, alt text, shapes, pictures, tables and slide order, with speaker notes and two-step animations through a checked slide copy. Checked live on a synthetic presentation, including with the user's editor open; layout changes failed on that hand-built deck and remain untested, and embedded video proved impossible through PowerPoint on the web. [History](docs/archive/powerpoint-cli-expansion.md); [checks](docs/archive/powerpoint-cli-expansion.todo.md).

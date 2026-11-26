@@ -78,7 +78,7 @@ Google Calendar's Markdown export also uses `render-calendar-agenda`; its JSON e
 ### Local transcription
 | Skill | Purpose | Dependencies |
 | --- | --- | --- |
-| [setup-transcription](setup-transcription/SKILL.md) | Check the computer, install a locked speech-recognition engine, download a pinned model, choose settings and clean up leftover runs. | Its own uv environment, ffmpeg, and for now macOS on Apple silicon. No account or cloud service. |
+| [setup-transcription](setup-transcription/SKILL.md) | Check the computer, install a locked speech-recognition engine, download a pinned model, choose settings and clean up leftover runs. | Its own uv environment, ffmpeg, a C++ compiler for whisper.cpp, and for now macOS on Apple silicon. No account or cloud service. |
 | [transcribe-media](transcribe-media/SKILL.md) | Transcribe a chosen range, or the whole, of a local recording offline into timestamped Markdown, JSON and optional subtitles. | A prepared engine and model from setup-transcription. |
 
 ## Setup and account access

@@ -35,6 +35,7 @@ def read_wav(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--engine-dir")
     parser.add_argument("--audio")
     parser.add_argument("--model")
     parser.add_argument("--out")
