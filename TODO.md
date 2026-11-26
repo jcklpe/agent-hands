@@ -2,6 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
+- [Eventbrite organizer capabilities](docs/active-spikes/eventbrite-capabilities.md): direct API and local credentials, starting with draft creation, copying, details, tickets and readback. [Tasks](docs/active-spikes/eventbrite-capabilities.todo.md).
 - Local transcription (slug `local-transcription`, opened 2026-11-26): offline transcription of a chosen range of a recording through [setup-transcription](setup-transcription/SKILL.md) and [transcribe-media](transcribe-media/SKILL.md), with MLX Whisper and whisper.cpp on Apple silicon. Both engines work on an M1 Pro and were compared on one short excerpt; whisper.cpp with large-v3-turbo is the default. A review of the setup experience and other platforms remain. [Design](docs/active-spikes/local-transcription.md); [tasks](docs/active-spikes/local-transcription.todo.md).
 
 ## Recently completed
