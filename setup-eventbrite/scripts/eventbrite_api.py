@@ -82,7 +82,7 @@ class API:
             raise Error("Unexpected Eventbrite response.")
         return result
 
-    def items(self, path, key):
+    def items(self, path, key, id_field="id"):
         result, seen = [], set()
         page = 1
         query = {}
@@ -93,7 +93,7 @@ class API:
             if not isinstance(rows, list) or not isinstance(info, dict):
                 raise Error("Incomplete Eventbrite list response.")
             for row in rows:
-                row_id = identifier(row['id'])
+                row_id = identifier(row[id_field])
                 if row_id in seen:
                     raise Error("Duplicate item across pages. Refresh the list.")
                 seen.add(row_id)

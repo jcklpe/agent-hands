@@ -7,6 +7,9 @@ description: Find Eventbrite events and preview, create, copy, edit and verify s
 
 Credential lookup uses a private local .env file. The shared file-permission and locking helpers currently require a POSIX environment.
 
+## Team access
+Run `members ORG` for member user IDs and provider role summaries. Run `roles ORG` for role definitions, permission lists and event-scope flags. Both commands read paginated results directly from Eventbrite. To check outstanding invitations, select the organization and open [Team Management → Users](https://www.eventbrite.com/organizations/permissions). An **Invitation sent** row is a separate pending invitation. The member list alone cannot establish whether any invitations are outstanding.
+
 ## From a brief to a verified draft
 Each mutation command first reads the account and target, prepares a proposed operation and prints a local receipt. Inspect the organization, event, ticket, existing fields and proposed values. After approval for that exact operation, `apply RECEIPT` refreshes the preview, dispatches the operation once, and verifies the persisted values with a new GET. Use the returned event ID for the next operation. Each step stands alone, so a failed ticket change leaves a previously verified draft available for inspection.
 

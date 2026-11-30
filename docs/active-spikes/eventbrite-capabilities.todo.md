@@ -19,8 +19,11 @@ The original description receipt reconciled read-only after accounting for a pro
 
 A separately authorized live ticket update increased a sold-out public class by 10. A fresh read confirmed availability and the corresponding increase in the automatic event capacity. The reusable edit-ticket command remains draft-only.
 
+## Team discovery
+Verified paginated member and role reads against the authorized organization. Members use `user_id` and expose a role summary. Role definitions expose permissions and scope flags. The organizer’s Users tab displayed an additional **Invitation sent** row absent from the member count. Use Team Management to verify pending invitations; a supported API listing and invitation or role mutations remain unverified. Keep roster and invitation details out of Git.
+
 ## Remaining acceptance
-Publication, cancellation, deletion, recurring events, financial inheritance and team management remain open. Keep the two drafts for organizer inspection.
+Publication, cancellation, deletion, recurring events, financial inheritance and team access changes remain open. Keep the two drafts for organizer inspection.
 
 ## Security and privacy review
 Draft previews retain only comparison hashes for available inherited financial settings. The HTTPS client uses certificate and hostname verification and ignores environment-based TLS key logging. Regression checks cover those behaviors and refusal of Git checkout, symlinked and nonprivate receipt storage. Ordinary event fields and IDs remain visible in command output and owner-only local receipts. Local provider credentials now follow the .env convention; the receipt store and private permissions currently require POSIX.

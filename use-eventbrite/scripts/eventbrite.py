@@ -113,6 +113,8 @@ def parser():
     cmds.add_parser('whoami')
     cmds.add_parser('organizations')
     cmds.add_parser('receipts')
+    for name in ('members', 'roles'):
+        cmds.add_parser(name).add_argument('organization', type=identifier)
     for name in ('events', 'show', *ACTIONS):
         cmd = cmds.add_parser(name)
         cmd.add_argument('organization', type=identifier)
@@ -135,6 +137,12 @@ def run(args, api):
         return selected(api.call('users/me/'), ('id', 'name'))
     if cmd == 'organizations':
         return [selected(o, ('id', 'name')) for o in api.items('users/me/organizations/', 'organizations')]
+    if cmd in ('members', 'roles'):
+        path = f'organizations/{args.organization}/{cmd}/'
+        if cmd == 'members':
+            return [selected(row, ('user_id', 'role_summary')) for row in api.items(path, cmd, 'user_id')]
+        return [selected(row, ('id', 'name', 'permissions', 'permission_type', 'is_event_scoped', 'grantable'))
+                for row in api.items(path, cmd)]
     if cmd == 'events':
         return [selected(e, ('id', 'name', 'start', 'status')) for e in api.items(
             f'organizations/{args.organization}/events/', 'events')]
