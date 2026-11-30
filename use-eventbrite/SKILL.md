@@ -8,7 +8,7 @@ description: Find Eventbrite events and preview, create, copy, edit and verify s
 Credential lookup uses a private local .env file. The shared file-permission and locking helpers currently require a POSIX environment.
 
 ## From a brief to a verified draft
-Each mutation command first reads the account and target, prepares one proposed POST and prints a local receipt. Inspect the organization, event, ticket, existing fields and proposed values. After approval for that exact operation, `apply RECEIPT` refreshes the preview, sends the POST once, and verifies the persisted values with a new GET. Use the returned event ID for the next operation. Each step stands alone, so a failed ticket change leaves a previously verified draft available for inspection.
+Each mutation command first reads the account and target, prepares a proposed operation and prints a local receipt. Inspect the organization, event, ticket, existing fields and proposed values. After approval for that exact operation, `apply RECEIPT` refreshes the preview, dispatches the operation once, and verifies the persisted values with a new GET. Use the returned event ID for the next operation. Each step stands alone, so a failed ticket change leaves a previously verified draft available for inspection.
 
 | Preview command | Input and verification |
 | --- | --- |
@@ -18,6 +18,11 @@ Each mutation command first reads the account and target, prepares one proposed 
 | `description ORG EVENT description.json` | Replace the body of a single ordinary text module or initialize an empty working page with a known version. The spec is an object with one `html` string. Uses Eventbrite's versioned structured content with content publication on the draft. Verifies the new working page version and HTML. Rich layouts and widgets are outside this command. |
 | `add-ticket ORG EVENT ticket.json` | Name, positive quantity_total, and either free:true or cost in currency minor units. Checks the returned ticket ID, parent and submitted values. |
 | `edit-ticket ORG EVENT TICKET fields.json` | Edit the exact ticket class by ID and verify each changed field. Tiered inventory and reserved seating require additional provider setup. |
+
+### Draft images
+Run `upload-image ORG EVENT upload.json` with a spec such as `{"placement":"cover","file":"/absolute/path/banner.jpg"}`. Use `"inline-photo"` for a description image. Choose a JPEG or PNG up to 10 MB. Preview shows the target, path, size and SHA-256 digest. Applying sends the original bytes, including embedded metadata, to Eventbrite’s designated storage and returns a verified media ID. Uploading alone leaves the event unchanged.
+
+Put the returned ID in a second spec, for example `{"image_id":"12345"}`. Preview `cover ORG EVENT image.json` to replace the banner or `inline-photo ORG EVENT image.json` to append a description photo. Apply the attachment receipt and check the returned image ID. Inline attachment submits the complete working module list in its existing order and refuses pages with widgets. A failed attachment leaves the uploaded media available by ID. If an upload response is lost before an ID is recorded, inspect the account before starting another upload.
 
 Example event spec (choose the actual future dates and timezone):
 ```json

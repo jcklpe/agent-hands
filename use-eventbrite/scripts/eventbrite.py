@@ -14,11 +14,12 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'setup-eventbrite/scripts'))
 from eventbrite_api import API, Error, identifier, token
+from media import upload
 from drafts import prepare, verify, selected, require, check_target
 sys.path.insert(0, str(ROOT / 'setup-agent-hands/scripts'))
 from private_settings import private, safe
 
-ACTIONS = ('create', 'copy', 'edit', 'description', 'add-ticket', 'edit-ticket')
+ACTIONS = ('create', 'copy', 'edit', 'description', 'upload-image', 'cover', 'inline-photo', 'add-ticket', 'edit-ticket')
 
 
 def canonical(value):
@@ -76,8 +77,11 @@ def apply(db, api, profile, key, *, reconcile=False):
             claim = db.execute("UPDATE requests SET state='dispatched' WHERE id=? AND state='preview'", (key,))
             require(claim.rowcount == 1, "Receipt claimed concurrently. Run check.")
         try:
-            response = api.call(plan['path'], plan['body'])
-            if plan['action'] == 'description':
+            if plan['action'] == 'upload-image':
+                response = upload(api, plan)
+            else:
+                response = api.call(plan['path'], plan['body'])
+            if plan['action'] in ('description', 'inline-photo'):
                 result_id = plan['eid']
             else:
                 result_id = identifier(response.get('id'))
@@ -88,7 +92,7 @@ def apply(db, api, profile, key, *, reconcile=False):
     else:
         require(identifier(api.call('users/me/')['id']) == plan['before']['account'], "Account changed.")
         if not result_id:
-            known = {'edit': plan['eid'], 'description': plan['eid'], 'edit-ticket': plan['tid']}
+            known = {'cover': plan['eid'], 'inline-photo': plan['eid'], 'edit': plan['eid'], 'description': plan['eid'], 'edit-ticket': plan['tid']}
             result_id = known.get(plan['action'])
             require(result_id, "Outcome unknown. Inspect the organization's events or draft ticket list. No request was resent.")
     try:

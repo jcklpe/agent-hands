@@ -40,6 +40,10 @@ class Service:
 
     def open(self, req, timeout):
         url = urlsplit(req.full_url)
+        if url.hostname == 'www.eventbrite.com' and url.path == '/image-bff/api/upload':
+            assert req.get_header('Authorization') is None
+            assert b'filename="image.png"' in req.data and b'fixture-image' in req.data
+            return io.BytesIO()
         assert (url.scheme, url.hostname, req.get_header('Authorization')) == (
             'https', 'www.eventbriteapi.com', 'Bearer synthetic')
         path = url.path.removeprefix('/v3/').strip('/').split('/')
@@ -47,7 +51,15 @@ class Service:
             return {key: data, 'pagination': {'has_more_items': False}}
         res = None
         if req.data is None:
-            if path == ['users', 'me']:
+            if path == ['media', 'upload']:
+                assert req.get_header('Content-type') is None
+                assert url.query in ('type=image-event-logo', 'type=image-structured-content')
+                res = {'upload_url': 'https://www.eventbrite.com/image-bff/api/upload',
+                       'upload_method': 'POST', 'upload_data': {'key': 'synthetic'},
+                       'file_parameter_name': 'file', 'upload_token': 'upload-fixture'}
+            elif path == ['media', '99']:
+                res = {'id': '99'}
+            elif path == ['users', 'me']:
                 res = {'id': self.account, 'name': 'Organizer'}
             elif path == ['users', 'me', 'organizations']:
                 if not url.query:
@@ -70,7 +82,10 @@ class Service:
         else:
             body = json.loads(req.data)
             self.posts.append((url.path, body))
-            if path == ['organizations', '2', 'events']:
+            if path == ['media', 'upload']:
+                assert body == {'upload_token': 'upload-fixture'}
+                res = {'id': '99'}
+            elif path == ['organizations', '2', 'events']:
                 eid = self.new_id()
                 self.events[eid] = {'id': eid, 'organization_id': '2', 'status': 'draft', 'is_series': False}
                 self.tickets[eid] = {}
@@ -164,6 +179,51 @@ class DraftTest(unittest.TestCase):
         self.assertEqual(got['tickets'][0]['quantity_total'], 40)
         self.assertEqual(self.call('show', '2', eid)['tickets'][0]['id'], free['ticket_id'])
         self.assertEqual(self.service.events[eid]['name']['text'], EVENT['name'])
+
+    def test_photo_workflow(self):
+        eid = self.create()
+        image = self.root / 'example.png'
+        image.write_bytes(b'\x89PNG\r\n\x1a\nfixture-image')
+        self.call('apply', self.plan('description', {'html': '<p>Welcome</p>'}, eid))
+        original = copy.deepcopy(self.service.pages[eid]['modules'])
+        for placement in ('cover', 'inline-photo'):
+            key = self.plan('upload-image', {'file': str(image), 'placement': placement}, eid)
+            media_id = self.call('apply', key)['image_id']
+            key = self.plan(placement, {'image_id': media_id}, eid)
+            self.assertEqual(self.call('apply', key)['image_id'], media_id)
+            self.assertEqual(self.call('check', key)['state'], 'verified')
+        self.assertEqual(self.service.events[eid]['logo_id'], '99')
+        self.assertEqual(self.service.pages[eid]['modules'][:-1], original)
+        self.service.pages[eid]['modules'][0]['resource_uris'] = {'self': 'module/123/'}
+        self.assertEqual(self.call('check', key)['state'], 'verified')
+        self.service.pages[eid]['modules'][0]['data']['body']['text'] = 'changed'
+        with self.assertRaisesRegex(Error, 'Readback unverified'):
+            self.call('check', key)
+
+    def test_changed_image_refused_before_upload(self):
+        eid = self.create()
+        image = self.root / 'example.jpg'
+        image.write_bytes(b'\xff\xd8\xfforiginal')
+        key = self.plan('upload-image', {'file': str(image), 'placement': 'cover'}, eid)
+        image.write_bytes(b'\xff\xd8\xffreplacement')
+        with self.assertRaisesRegex(Error, 'changed after preview'):
+            self.call('apply', key)
+        self.assertEqual(len(self.service.posts), 1)
+
+    def test_description_receipt_after_provider_version_advance(self):
+        eid = self.create()
+        key = self.plan('description', {'html': '<p>Hello</p>'}, eid)
+        self.call('apply', key)
+        page = self.service.pages[eid]
+        page['page_version_number'] = str(int(page['page_version_number']) + 1)
+        self.assertEqual(self.call('check', key)['state'], 'verified')
+        page['modules'][0]['data']['body']['alignment'] = 'right'
+        with self.assertRaisesRegex(Error, 'Readback unverified'):
+            self.call('check', key)
+        page['modules'][0]['data']['body']['alignment'] = 'left'
+        page['page_version_number'] = '0'
+        with self.assertRaisesRegex(Error, 'Unexpected saved description version'):
+            self.call('check', key)
 
     def test_lost_create_reply_never_reposts(self):
         key = self.plan('create', EVENT)

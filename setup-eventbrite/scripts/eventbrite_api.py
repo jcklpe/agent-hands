@@ -65,10 +65,12 @@ class API:
         self.opener = build_opener(ProxyHandler({}), NoRedirect(), HTTPSHandler(context=context))
 
     def call(self, path, body=None):
+        headers = {'Authorization': 'Bearer ' + self.secret, 'Accept': 'application/json'}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
         req = Request("https://www.eventbriteapi.com/v3/" + path,
                       data=None if body is None else json.dumps(body).encode(),
-                      headers={'Authorization': 'Bearer ' + self.secret,
-                               'Content-Type': 'application/json', 'Accept': 'application/json'})
+                      headers=headers)
         try:
             with self.opener.open(req, timeout=30) as response:
                 result = json.load(response)

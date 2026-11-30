@@ -7,6 +7,7 @@ import json
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from media import image_file, photo_module, module_content
 from eventbrite_api import Error, ProviderError, identifier
 
 
@@ -181,6 +182,23 @@ def prepare(api, action, org, eid, tid, spec):
         before['event'] = selected(event, ('id', 'status', 'changed', *EVENT_FIELDS))
     if action in ('create', 'edit'):
         body = event_payload(spec, event)
+    elif action == 'upload-image':
+        _, body = image_file(spec)
+        base = 'media/upload/'
+    elif action in ('cover', 'inline-photo'):
+        fields(spec, {'image_id'}, {'image_id'})
+        image_id = identifier(spec['image_id'])
+        require(api.call(f'media/{image_id}/').get('id') == image_id, "Image ID unavailable.")
+        if action == 'cover':
+            before['logo_id'] = event.get('logo_id')
+            body = {'event': {'logo_id': image_id}}
+        else:
+            page = description_page(api, eid)
+            require(not page.get('widgets'), "Cannot safely append to a page containing widgets.")
+            before['description'] = selected(page, ('page_version_number', 'modules', 'widgets'))
+            version = int(page['page_version_number']) + 1
+            base += f'structured_content/{version}/'
+            body = {'modules': [*page['modules'], photo_module(image_id)], 'publish': True}
     elif action == 'description':
         page = description_page(api, eid)
         version, body = text_page(page, spec)
@@ -205,6 +223,13 @@ def prepare(api, action, org, eid, tid, spec):
             'before': before, 'path': base, 'body': body}
 
 
+def saved_page_version(page, plan):
+    # Eventbrite may advance the working version again when publishing the submitted content.
+    version = str(page.get('page_version_number'))
+    expected = int(plan['path'].split('/')[-2])
+    return version.isascii() and version.isdigit() and int(version) >= expected
+
+
 def verify(api, plan, result_id):
     action, eid, tid = plan['action'], plan['eid'], plan['tid']
     if action in ('create', 'copy'):
@@ -216,14 +241,41 @@ def verify(api, plan, result_id):
     if action == 'edit-ticket':
         require(tid == result_id, "Update returned another ticket ID.")
     event = check_target(api, plan['org'], eid, True)
+    if action == 'upload-image':
+        media = api.call(f'media/{identifier(result_id)}/')
+        require(media.get('id') == result_id, "Uploaded image readback mismatch.")
+        return {'event_id': eid, 'image_id': result_id, 'placement': plan['spec']['placement']}
+    if action in ('cover', 'inline-photo'):
+        require(result_id == eid, "Image update returned another event.")
+        image_id = plan['spec']['image_id']
+        if action == 'cover':
+            require(event.get('logo_id') == image_id, "Saved cover differs from preview.")
+        else:
+            page = description_page(api, eid)
+            modules = page['modules']
+            prior = plan['before']['description']['modules']
+            require(saved_page_version(page, plan) and
+                    not page.get('widgets') and len(modules) == len(prior) + 1 and
+                    list(map(module_content, modules[:-1])) == list(map(module_content, prior)),
+                    "Could not verify the saved description and existing modules.")
+            require(modules[-1]['type'] == 'image' and
+                    module_content(modules[-1])['data']['image']['image_id'] == image_id,
+                    "Saved inline image differs from preview.")
+        return {'event_id': eid, 'status': 'draft', 'image_id': image_id}
     if action in ('add-ticket', 'edit-ticket'):
         row = read_ticket(api, eid, result_id)
     else:
         row = event
     if action == 'description':
         page = description_page(api, eid)
-        require(str(page.get('page_version_number')) == plan['path'].split('/')[-2], 'Unexpected saved description version.')
-        require(len(page['modules']) == 1 and page['modules'][0]['type'] == 'text', 'Saved description layout changed.')
+        require(saved_page_version(page, plan), 'Unexpected saved description version.')
+        require(not page.get('widgets') and len(page['modules']) == 1 and page['modules'][0]['type'] == 'text',
+                'Saved description layout changed.')
+        module = page['modules'][0]
+        require(not any(module.get(key) for key in ('layout', 'timed_display', 'semantic_purpose', 'display_restrictions'))
+                and not module['data'].get('display_restrictions')
+                and module['data']['body'] == plan['body']['modules'][0]['data']['body'],
+                'Saved description content or presentation differs from the preview.')
         row = {'html': page['modules'][0]['data']['body']['text']}
     if 'cost' in plan['spec']:
         require(row.get('free') is False, "Saved paid ticket is not verified as paid.")
