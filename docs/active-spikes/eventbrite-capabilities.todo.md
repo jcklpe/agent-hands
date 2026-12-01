@@ -20,7 +20,7 @@ The original description receipt reconciled read-only after accounting for a pro
 A separately authorized live ticket update increased a sold-out public class by 10. A fresh read confirmed availability and the corresponding increase in the automatic event capacity. The reusable edit-ticket command remains draft-only.
 
 ## Team discovery
-Verified paginated member and role reads against the authorized organization. Members use `user_id` and expose a role summary. Role definitions expose permissions and scope flags. The organizer’s Users tab displayed an additional **Invitation sent** row absent from the member count. Use Team Management to verify pending invitations; a supported API listing and invitation or role mutations remain unverified. Keep roster and invitation details out of Git.
+Verified paginated member and role reads against the authorized organization. Members use `user_id` and expose a role summary. Role definitions expose permissions and scope flags. The organizer’s Users tab displayed an additional **Invitation sent** row absent from the member count. The [browser fallback](../../use-eventbrite/SKILL.md#browser-fallback-for-pending-team-invitations) passed a live read-only test in the organizer’s signed-in Chrome profile. The organization heading matched the intended target, and the complete unfiltered Users list showed the pending recipient and role together. Invitation writes and a public invitation-list endpoint remain unverified. Keep roster and invitation details out of Git.
 
 ## Remaining acceptance
 Publication, cancellation, deletion, recurring events, financial inheritance and team access changes remain open. Keep the two drafts for organizer inspection.
