@@ -29,3 +29,8 @@ Live checks did not cover publishing, unpublishing, cancellation, deletion, recu
 
 ## Security and privacy review
 Draft previews retain only comparison hashes for available inherited financial settings. The HTTPS client uses certificate and hostname verification and ignores environment-based TLS key logging. Regression checks cover those behaviors and refusal of Git checkout, symlinked and nonprivate receipt storage. Ordinary event fields and IDs remain visible in command output and owner-only local receipts. Local provider credentials now follow the .env convention; the receipt store and private permissions currently require POSIX.
+
+## Post-closure live API checks
+Disposable fixtures verified publishing and unpublishing an unlisted, invite-only free event, canceling a separate free event, and deleting all fixtures. A weekly series produced two draft occurrences at the expected times. Deleting the series parent removed both occurrences. A structured-content edit changed the text while preserving the inline photo and its position.
+
+Paid-ticket creation and a price change passed on an unpublished draft. Eventbrite rejected publishing the paid fixture because it required tax settings, so changing the price on a published event remains unverified. The copy succeeded, but neither event response exposed the financial settings needed for an inheritance comparison. Team-access changes were outside this follow-up. Eventbrite confirmed cleanup of every disposable event and its occurrences.
