@@ -53,4 +53,4 @@ Use `receipts` to list saved receipt IDs for the selected profile. Use `check RE
 
 Identical previews for the same account, intent, input and target state share a receipt. A new `--intent LABEL` is for a deliberately separate mutation, such as a second identical draft, after inspecting earlier attempts.
 
-[Event and ticket API guide](https://www.eventbrite.com.au/platform/docs/create-events) · [Description API guide](https://www.eventbrite.it/platform/docs/event-description) · [Active spike](../docs/active-spikes/eventbrite-capabilities.md)
+[Event and ticket API guide](https://www.eventbrite.com.au/platform/docs/create-events) · [Description API guide](https://www.eventbrite.it/platform/docs/event-description) · [Verification history](../docs/archive/eventbrite-capabilities.todo.md)

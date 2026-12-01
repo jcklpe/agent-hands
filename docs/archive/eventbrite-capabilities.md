@@ -1,8 +1,10 @@
 ---
-attention: live
-status: active
+attention: historical
+status: closed
+reviewed: 2026-12-01
 ---
 # Eventbrite capabilities
+Historical record. Closed 2026-12-01. Stable slug: `eventbrite-capabilities`. Current procedures live in [setup-eventbrite](../../setup-eventbrite/SKILL.md) and [use-eventbrite](../../use-eventbrite/SKILL.md).
 Build toward running an organizer’s day-to-day Eventbrite work from Agent Hands. Use Eventbrite directly with credentials held locally. Prefer reusable libraries where they help without adding a hosted credential intermediary.
 
 ## Event operations
