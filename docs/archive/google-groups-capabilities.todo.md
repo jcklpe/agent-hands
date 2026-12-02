@@ -1,8 +1,11 @@
 ---
-attention: live
-status: active
+attention: historical
+status: closed
+reviewed: 2026-12-02
 ---
 # Google Groups verification
+Historical record. Closed 2026-12-02. Stable slug: `google-groups-capabilities`. Current procedures live in [use-google-groups](../../use-google-groups/SKILL.md).
+
 [Design](google-groups-capabilities.md). Slug `google-groups-capabilities`.
 
 ## Verified live
