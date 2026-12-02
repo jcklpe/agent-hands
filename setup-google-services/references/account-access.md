@@ -44,3 +44,15 @@ Authorization is not permission for arbitrary service writes. Preserve target-sp
 
 ## Private settings location
 The default is `~/.agent-hands/google/config/`. Real files remain untracked; examples stay beside this skill. [Private settings selection and migration](../../setup-agent-hands/references/private-settings.md) defines the common root override, explicit preview/execution, stopped-caller requirement, Canvas renewal locking and interruption recovery. Authentication is preserved; do not move an existing store by copying selected token files or discarding pending records.
+
+## Google Groups
+Enable the Cloud Identity API in the Google Cloud project for the existing desktop OAuth client. The OAuth account needs permission to read or manage the target group. A Workspace administrator role can cover multiple groups. The initial setup uses a dedicated owner-only Groups token outside Git.
+
+From the Agent Hands checkout, set `CREDENTIALS_JSON` to the existing private desktop client JSON and `GROUPS_TOKEN_JSON` to the dedicated Groups token path. Request `cloud-identity.groups` for approved read/write access or `cloud-identity.groups.readonly` for a read-only setup. Use `--no-browser` to open the consent link in the intended Chrome profile.
+
+```bash
+python3 setup-google-services/scripts/oauth.py auth "$CREDENTIALS_JSON" "$GROUPS_TOKEN_JSON" \
+  https://www.googleapis.com/auth/cloud-identity.groups --exact-scopes --no-browser
+```
+
+Use `oauth.py access-token CREDENTIALS_JSON GROUPS_TOKEN_JSON` through the same helper to retrieve or renew the token privately. Check the consent account and reread one known group after authorizing. [Cloud Identity setup](https://docs.cloud.google.com/identity/docs/how-to/setup)

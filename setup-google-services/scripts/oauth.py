@@ -162,7 +162,7 @@ class OAuthHandler(http.server.BaseHTTPRequestHandler):
         )
 
 
-def auth(credentials_path, token_path, scopes, no_browser=False):
+def auth(credentials_path, token_path, scopes, no_browser=False, exact_scopes=False):
     if not scopes:
         raise ValueError("At least one OAuth scope is required")
 
@@ -178,7 +178,7 @@ def auth(credentials_path, token_path, scopes, no_browser=False):
         "scope": " ".join(scopes),
         "access_type": "offline",
         "prompt": "consent",
-        "include_granted_scopes": "true",
+        "include_granted_scopes": "false" if exact_scopes else "true",
         "state": state,
         "code_challenge": code_challenge(verifier),
         "code_challenge_method": "S256",
@@ -219,9 +219,15 @@ def auth(credentials_path, token_path, scopes, no_browser=False):
         }
     )
     token = post_form(credentials["token_uri"], fields)
-    existing = load_token(token_path)
-    if "refresh_token" not in token and existing.get("refresh_token"):
-        token["refresh_token"] = existing["refresh_token"]
+    if exact_scopes:
+        if set(token.get("scope", "").split()) != set(scopes):
+            raise RuntimeError("Google returned a different scope set than requested")
+        if not token.get("refresh_token"):
+            raise RuntimeError("Google did not issue a refresh token for the dedicated grant")
+    else:
+        existing = load_token(token_path)
+        if "refresh_token" not in token and existing.get("refresh_token"):
+            token["refresh_token"] = existing["refresh_token"]
     if "expires_in" in token:
         token["expires_at"] = iso_at(token["expires_in"])
     token["obtained_at"] = utc_now().replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -238,10 +244,11 @@ def main(argv):
     try:
         if command == "auth":
             if len(argv) < 5:
-                return fail("Usage: oauth.py auth CREDENTIALS TOKEN SCOPE... [--no-browser]")
+                return fail("Usage: oauth.py auth CREDENTIALS TOKEN SCOPE... [--no-browser] [--exact-scopes]")
             no_browser = "--no-browser" in argv[4:]
-            scopes = [arg for arg in argv[4:] if arg != "--no-browser"]
-            return auth(argv[2], argv[3], scopes, no_browser=no_browser)
+            exact_scopes = "--exact-scopes" in argv[4:]
+            scopes = [arg for arg in argv[4:] if arg not in {"--no-browser", "--exact-scopes"}]
+            return auth(argv[2], argv[3], scopes, no_browser=no_browser, exact_scopes=exact_scopes)
         if command == "access-token":
             if len(argv) != 4:
                 return fail("Usage: oauth.py access-token CREDENTIALS TOKEN")
