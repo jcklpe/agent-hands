@@ -14,7 +14,7 @@ globalThis.AgentHandsParagraphs = (() => {
     if(spec.trackChanges!==undefined && (typeof spec.trackChanges!=='boolean' || !spec.paragraphs.length ||
       spec.links.length || spec.append.length || spec.resolveComments || spec.acceptInsertions || spec.replaceBody || spec.meeting ||
       spec.paragraphs.some(p=>!p || typeof p.before!=='string' || typeof p.after!=='string' || p.before===p.after ||
-        !p.before.trim() || !p.after.trim() || /[\r\n\v\t]/.test(p.before+p.after) || p.format || p.inlineLink || p.inlinePicture)))fail('invalid_tracked_text_edit');
+        !p.before.trim() || !p.after.trim() || /[\r\n\v\t]/.test(p.before+p.after) || p.format || p.spacing || p.inlineLink || p.inlinePicture)))fail('invalid_tracked_text_edit');
     const seen=new Set();
     const style=x=>{
       if (!x || Object.keys(x).some(k=>!['style','size','bold','spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'].includes(k)) || !['Normal','Title','Subtitle','Heading1','Heading2','Heading3','Caption'].includes(x.style)) fail('invalid_paragraph_style');
@@ -23,8 +23,13 @@ globalThis.AgentHandsParagraphs = (() => {
     };
     for(const x of spec.replaceBody||[])style(x.format);
     for(const p of spec.paragraphs) {
-      if(!p || Object.keys(p).some(k=>!['index','before','after','format','inlineLink','inlinePicture'].includes(k)) || !Number.isInteger(p.index)||p.index<0||p.index>10000||seen.has(p.index)||typeof p.before!=='string'||(p.after!==undefined&&(typeof p.after!=='string'||p.after.length>12000||/[\x00-\x08\x0b-\x1f]/.test(p.after))))fail('invalid_paragraph_edit');
+      if(!p || Object.keys(p).some(k=>!['index','before','after','format','spacing','inlineLink','inlinePicture'].includes(k)) || !Number.isInteger(p.index)||p.index<0||p.index>10000||seen.has(p.index)||typeof p.before!=='string'||(p.after!==undefined&&(typeof p.after!=='string'||p.after.length>12000||/[\x00-\x08\x0b-\x1f]/.test(p.after))))fail('invalid_paragraph_edit');
       seen.add(p.index);if(p.format)style(p.format);
+      if(p.spacing!==undefined) {
+        const spacing=p.spacing;
+        if(!spacing || p.format || p.after!==undefined || p.inlineLink || p.inlinePicture ||
+          Object.keys(spacing).length!==2 || !['spaceBefore','spaceAfter'].every(k=>Number.isInteger(spacing[k])&&spacing[k]>=0&&spacing[k]<=36))fail('invalid_paragraph_spacing');
+      }
       if(p.inlineLink!==undefined) {
         const link=p.inlineLink;
         if(!link||Object.keys(link).some(k=>!['text','address'].includes(k))||typeof link.text!=='string'||!link.text.trim()||link.text.length>120||/[\x00-\x1f]/.test(link.text)||typeof link.address!=='string'||link.address.length>2000)fail('invalid_inline_link');
@@ -131,7 +136,7 @@ globalThis.AgentHandsParagraphs = (() => {
             replacements.push({range:p.getRange('Content'),text:edit.after});
           }
         }
-        targets.push({p,format:edit.format});
+        targets.push({p,format:edit.format,spacing:edit.spacing});
       }
       const links=[];
       if(spec.links.length) {
@@ -154,7 +159,10 @@ globalThis.AgentHandsParagraphs = (() => {
       }
       for(const c of accepted)c.accept();
       for(const r of replacements)r.range.insertText(r.text,'Replace');
-      for(const x of targets)format(x.p,x.format);
+      for(const x of targets){
+        format(x.p,x.format);
+        if(x.spacing){x.p.spaceBefore=x.spacing.spaceBefore;x.p.spaceAfter=x.spacing.spaceAfter;}
+      }
       for(const l of links)l.range.hyperlink=l.address;
       for(const x of spec.append)format(context.document.body.insertParagraph(x.text,'End'),x.format);
       for(const c of resolved)c.resolved=true;

@@ -122,3 +122,17 @@ test('tracked DOCX readback proves the new edit and preserves another author’s
   assert.equal(verifyParagraphs(trackingOff,snapshot(revised,prior,false),untracked,'direct').status,'saved_paragraphs_unverified');
   assert.throws(()=>validate({...trackedSpec,append:[{text:'Another paragraph'}]}));
 });
+
+test('spacing-only edit preserves a native bullet and verifies the saved paragraph properties',async()=>{
+ const edited={paragraphs:[{index:0,before:'Bullet',spacing:{spaceBefore:6,spaceAfter:0}}],links:[],append:[]};
+ const p={text:'Bullet',styleBuiltIn:'ListBullet',font:{name:'Calibri'}};
+ const context={document:{body:{paragraphs:{items:[p],load(){}}},changeTrackingMode:'Off',load(){},save(){}},async sync(){}};
+ assert.equal((await run(context,{action:'paragraphs-apply',before:['Bullet'],spec:edited},{},async()=>{})).status,'paragraphs_save_returned');
+ assert.deepEqual(p,{text:'Bullet',styleBuiltIn:'ListBullet',font:{name:'Calibri'},spaceBefore:6,spaceAfter:0});
+ const row={position:{direct:0},style:'ListBullet'};
+ const before={direct:['Bullet'],anchors:[],media:{},review:{insertions:[]},commentStates:{},links:[],meetingParagraphs:[row]};
+ const after={...before,meetingParagraphs:[{...row,spacing:{'@_before':'120','@_after':'0'}}]};
+ assert.equal(verifyParagraphs(before,after,edited,'direct').status,'saved_paragraphs_verified');
+ after.meetingParagraphs[0].style='Normal';
+ assert.equal(verifyParagraphs(before,after,edited,'direct').status,'saved_paragraphs_unverified');
+});

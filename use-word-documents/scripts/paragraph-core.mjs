@@ -16,7 +16,7 @@ export function validateResolutionTargets(snapshot,spec){
   const text=node=>typeof node==='string'?node:Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?Object.entries(node).filter(([k])=>!k.startsWith('@_')).map(([k,v])=>(k==='t'||k==='#text')?text(v):typeof v==='object'?text(v):'').join(''):'';
   for(const target of spec.resolveComments||[]){const matches=comments.filter(c=>c['@_id']===target.id&&c['@_author']===target.authorName&&normalized(text(c)).trim()===normalized(target.content).trim());if(matches.length!==1||snapshot.commentStates[target.id])fail('stale_comment','The saved comment differs or is already resolved.');}
 }
-export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false, includeTrackedText=false) {
+export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false, includeTrackedText=false, includeSpacing=false) {
   let size=0;
   const entries=unzipSync(new Uint8Array(bytes),{filter:e=>{size+=e.originalSize;if(size>64000000||e.originalSize<0)fail('oversized_document','DOCX exceeds the readback bound.');return true;}});
   const parse=file=>{const xml=strFromU8(entries[file]);if(/<!DOCTYPE|<!ENTITY/.test(xml)||XMLValidator.validate(xml)!==true)fail('invalid_document','Invalid XML.');return new XMLParser({preserveOrder:true,removeNSPrefix:true,ignoreAttributes:false,trimValues:false,parseTagValue:false}).parse(xml);};
@@ -51,7 +51,9 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
           const props=n.p.find(x=>x.pPr)?.pPr??[];
           const num=props.find(x=>x.numPr)?.numPr??[];
           const val=(items,key)=>items.find(x=>x[key])?.[':@']?.['@_val'];
-          meetingParagraphs.push({position:paragraph,style:val(props,'pStyle'),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
+          const spacing=props.find(x=>x.spacing)?.[':@'];
+          const list=props.find(x=>x.numPr)?.numPr;
+          meetingParagraphs.push({position:paragraph,style:val(props,'pStyle'),...(includeSpacing?{list,spacing}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
         }
       }
       for(const [k,v] of Object.entries(n)){
@@ -187,6 +189,13 @@ export function verifyParagraphs(before,after,spec,mode) {
   const expectedComments={...before.commentStates};for(const c of spec.resolveComments||[])expectedComments[c.id]=true;
   if(JSON.stringify(expectedComments)!==JSON.stringify(after.commentStates||{}))issues.push('comment resolution differs');
   if(JSON.stringify(before.anchors)!==JSON.stringify(after.anchors))issues.push('comment anchors changed');
+  for(const edit of spec.paragraphs.filter(x=>x.spacing)){
+    const prior=before.meetingParagraphs?.find(row=>row.position[mode]===edit.index);
+    const saved=after.meetingParagraphs?.find(row=>row.position[mode]===edit.index);
+    if(!prior||!saved||prior.style!==saved.style||JSON.stringify(prior.list)!==JSON.stringify(saved.list)||
+       Number(saved.spacing?.['@_before'])!==edit.spacing.spaceBefore*20||
+       Number(saved.spacing?.['@_after'])!==edit.spacing.spaceAfter*20)issues.push('paragraph spacing or list style differs at '+edit.index);
+  }
   const pictureEdits=spec.paragraphs.filter(edit=>edit.inlinePicture);
   if(pictureEdits.length){
     const targeted=picture=>pictureEdits.some(edit=>edit.index===picture.position[mode]);
