@@ -59,8 +59,8 @@ Moved from configs on 2026-10-30. Stable filenames/slugs, recorded work and rema
 ## Captured setup work
 - [CLI tool provisioning](docs/scratch/agent-hands-cli-tool-provisioning.md): remaining selected-runtime installation gaps across Linux/WSL and native Windows, with configs installer observations preserved. Captured only; no implementation started.
 
-## Bitwarden scratch spikes
-- Service credentials across machines: selected a lookup layer with each machine's OS credential store (through `keyring`) as the default and Infisical as the optional sync backend, for macOS, Linux and Windows. Implementation is not started. [Decision and scope](docs/scratch/bitwarden-capabilities.md); [handoff](docs/scratch/bitwarden-capabilities.todo.md).
+## Credential scratch spikes
+- Service credentials across machines: selected a lookup layer with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup, for macOS, Linux and Windows. Implementation is not started. [Decision and scope](docs/scratch/service-credentials.md); [handoff](docs/scratch/service-credentials.todo.md).
 - Secret-safe vault inspection: parked reusable-tool exploration. Personal project planning is separate; password-vault contents and secret-bearing working data belong in neither this repository nor LifeOS documentation. No implementation, account access or follow-up scheduled. [Concept and ownership](docs/scratch/bitwarden-vault-inspection.md); [deferred exploration](docs/scratch/bitwarden-vault-inspection.todo.md).
 
 ## Imported service policies and history

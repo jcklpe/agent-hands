@@ -6,34 +6,43 @@ decision_date: 2026-12-03
 reviewed: 2026-12-03
 ---
 # Service credentials across machines
-[Decision tasks and coding handoff](bitwarden-capabilities.todo.md). **Decision selected on 2026-12-03:** Agent Hands reads service credentials through one small lookup layer. Each machine's operating-system credential store, through the Python `keyring` library, is the default. Infisical is the optional sync backend. Implementation has not started; this record authorizes no installation, account creation, login or credential migration.
+[Decision tasks and coding handoff](service-credentials.todo.md). **Decision selected on 2026-12-03:** Agent Hands reads service credentials through one small lookup layer. Infisical is the primary store. Each machine's operating-system credential store, through the Python `keyring` library, is the backup. Implementation has not started; this record authorizes no installation, account creation, login or credential migration.
 
 ## Goal and requirements
 - **Several machines.** The user runs Agent Hands on macOS, Linux and Windows. Setting up another machine should not mean copying keys by hand.
 - **Easy setup for other people.** Someone who pulls down Agent Hands should be able to set up their tools without opening provider pages, copying keys and pasting them into text files. Where a provider offers a browser login, setup uses it. Where a key has to be copied once from a provider's page, setup takes it in a hidden prompt and stores it directly.
 - **Open source is a firm requirement.** Every required component must be under an OSI-approved license. Source-available licenses do not qualify.
 - **Agents run the commands, not the human.** Setup prompts and logins happen in native dialogs or the browser, never as a human terminal session. No key is pasted into chat, passed as a tool argument or written to tracked config.
-- **No account by default.** Agent Hands must work for someone who never creates an Infisical account. Sync is opt-in.
+- **A free account is acceptable.** Users are expected to create a free Infisical account or run their own server. Someone who does not can still use the `keyring` backup on its own.
 
 Today each provider keeps its credentials in plain files under `~/.agent-hands/<provider>/config/`: `.env` files with API keys, and for Google, OAuth client and token JSON files. This work replaces that storage; it does not change provider behavior.
 
 ## Selected design
 | Layer | Selected | Notes |
 | --- | --- | --- |
-| Lookup | One small Agent Hands layer that provider scripts call by name, such as `canvas` / `api_token` | Non-secret settings (account aliases, base URLs, defaults) stay in local config. |
-| Default store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and the Secret Service on Linux (GNOME Keyring or KWallet). A headless Linux machine with no Secret Service needs a chosen fallback. |
-| Sync backend | Infisical, optional | Each machine logs in once through the browser. Keys are then read from one shared project that the user can edit on the web. |
-| Setup | One guided setup command per provider | Browser login where the provider supports it; otherwise a hidden prompt. It writes to whichever backend is configured. |
+| Lookup | One small Agent Hands function that provider scripts call by name, such as `canvas` / `api_token`, in place of reading `.env` files | Non-secret settings (account aliases, base URLs, defaults) stay in local config. |
+| Primary store | Infisical | Each machine logs in once through the browser. Keys are read from one shared project that the user can edit on the web. |
+| Backup store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and the Secret Service on Linux (GNOME Keyring or KWallet). A headless Linux machine with no Secret Service needs a chosen fallback. |
+| Setup | One guided setup command per provider | Browser login where the provider supports it; otherwise a hidden prompt. It writes to Infisical, or to `keyring` when Infisical is not configured. |
 
-Provider scripts never learn which backend answered. A later MCP interface can use the same lookup without returning secrets to the model.
+## How the backup works
+- **No Infisical configured:** the lookup reads and writes `keyring` only.
+- **Infisical configured and reachable:** the lookup reads from Infisical and saves a copy in `keyring`.
+- **Infisical unreachable:** the lookup uses the saved `keyring` copy and reports that it did, so a stale key is visible rather than silent.
+- **Infisical answers that a key no longer exists:** the lookup deletes the saved copy and fails. A key removed in Infisical stops working on every machine at its next successful lookup.
 
-## Why Infisical for sync
+Provider scripts never learn which store answered. A later MCP interface can use the same lookup without returning secrets to the model.
+
+## Why Infisical
 - **License.** The Infisical server, the `infisical` CLI and Agent Vault are MIT except for directories named `ee/`, which hold paid enterprise features. Secret storage, machine identities and the CLI fall outside `ee/`, and the server can be self-hosted. Checked against each repository's LICENSE file on 2026-12-03.
 - **Cost.** The Free plan is $0 for up to 5 identities. People and machine identities both count, so one person with three machines fits. The official pricing page listed unlimited projects on the Free plan on 2026-12-03, after an August 2026 change from 3. Limits have changed before; check [pricing](https://infisical.com/pricing) before relying on them.
 - **Cross-platform.** The CLI runs on macOS, Linux and Windows. `infisical run -- <command>` passes keys to that one child process.
 - **Separation.** Agent keys live in a project of their own, apart from the user's personal password vault.
 
-Accepted costs: anyone who wants sync needs a free Infisical account or their own server, and sync depends on the hosted service being up. The user judged both acceptable.
+Accepted costs: each user needs a free Infisical account or their own server, and fresh keys depend on the hosted service being up. The user judged both acceptable; the `keyring` copy covers outages.
+
+## Google OAuth
+Google sign-ins have a long-lived refresh token and short-lived access tokens. The refresh token is stored in Infisical, so every machine shares each sign-in. Each machine makes and keeps its own access tokens locally; they never sync, so machines cannot overwrite each other. Infisical is written only when the user signs in again for an account, and every machine then picks up the new refresh token. The user's Google OAuth app is in production publishing status, so refresh tokens do not expire after 7 days as they do for apps in Testing.
 
 ## Alternatives considered
 | Option | Outcome |
