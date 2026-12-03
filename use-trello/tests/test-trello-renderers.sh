@@ -2,6 +2,7 @@
 ##- Test the Trello card renderer. Offline: fixtures only, no credentials and no network.
 
 set -eu
+export AGENT_HANDS_CREDENTIALS_FILLED=1  # keep tests away from the real credentials store
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

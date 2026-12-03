@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Synthetic offline regression checks.
 set -eu
+export AGENT_HANDS_CREDENTIALS_FILLED=1  # keep tests away from the real credentials store
 SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

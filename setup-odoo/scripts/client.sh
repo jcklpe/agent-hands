@@ -41,6 +41,19 @@ _odoo_load_env() {
     done < "$config"
 }
 
+# API keys missing from the environment and .env come from the shared credentials store: the given command is re-run once through it with every account's api_key_env. Returns, changing nothing, when no key is missing or setup-credentials is not installed.
+_odoo_fill_credentials() {
+    local helper="${ODOO_AUTH_DIR}/../setup-credentials/scripts/credentials.sh" config names
+    [ -f "$helper" ] || return 0
+    config="$(_odoo_accounts_path 2>/dev/null)" || return 0
+    [ -f "$config" ] || return 0
+    names="$(jq -r '[.accounts[]?.api_key_env // empty | select(test("^[A-Z][A-Z0-9_]*$"))] | unique | .[]' "$config" 2>/dev/null)" || return 0
+    [ -n "$names" ] || return 0
+    . "$helper"
+    # shellcheck disable=SC2086
+    agent_hands_credentials_reexec $names -- "$@"
+}
+
 _odoo_accounts_path() {
     _odoo_resolve_path "${ODOO_ACCOUNTS_PATH:-odoo-accounts.json}"
 }

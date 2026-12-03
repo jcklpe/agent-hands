@@ -111,13 +111,31 @@ def account(alias):
     raise SlackError(f"Unknown Slack account alias: {alias}")
 
 
+CREDENTIALS_SCRIPTS = Path(__file__).resolve().parents[2] / "setup-credentials" / "scripts"
+
+
+def stored_credential(name):
+    """The token from the shared credentials store (Infisical, then this machine's backup), or None when the store is not installed or holds nothing."""
+    if not (CREDENTIALS_SCRIPTS / "credentials_core.py").is_file():
+        return None
+    if str(CREDENTIALS_SCRIPTS) not in sys.path:
+        sys.path.append(str(CREDENTIALS_SCRIPTS))
+    import credentials_core  # noqa: PLC0415
+    try:
+        return credentials_core.provider_value(name)
+    except credentials_core.CredentialError as error:
+        raise SlackError(f"{name} could not be read from the credentials store ({error.kind}): {error}") from None
+
+
 def token_for(acct):
     env = acct["token_env"]
     if not re.fullmatch(r"[A-Za-z0-9_]+", env):
         raise SlackError(f"Invalid token_env for alias '{acct['alias']}'")
     value = os.environ.get(env, "").strip()
+    if not value and re.fullmatch(r"[A-Z][A-Z0-9_]*", env):
+        value = (stored_credential(env) or "").strip()
     if not value:
-        raise SlackError(f"{env} is not set (expected in the selected provider .env or exported environment)")
+        raise SlackError(f"{env} is not set (expected in the selected provider .env, the exported environment or the credentials store)")
     return value
 
 

@@ -410,6 +410,18 @@ class DraftTest(unittest.TestCase):
             with self.assertRaisesRegex(Error, 'owner-only'):
                 cli.token('team')
 
+    def test_default_profile_fills_a_missing_token_from_the_credentials_store(self):
+        import eventbrite_api
+        environment = {key: value for key, value in os.environ.items() if key != 'EVENTBRITE_PRIVATE_TOKEN'}
+        with patch.dict(os.environ, environment, clear=True), patch.object(eventbrite_api, 'fill_from_credentials_store') as fill:
+            with self.assertRaises(Error):
+                cli.token('default')
+            fill.assert_called_once_with(['EVENTBRITE_PRIVATE_TOKEN'])
+            fill.reset_mock()
+            with self.assertRaises(Error):
+                cli.token('team')
+            fill.assert_not_called()
+
     def test_account_switch_and_redirect(self):
         key = self.plan('create', EVENT)
         self.service.account = '9'

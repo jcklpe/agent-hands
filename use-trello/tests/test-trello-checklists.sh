@@ -2,6 +2,7 @@
 ##- Test the Trello checklist commands. Offline: the Trello API is stubbed, so no credentials and no network.
 
 set -eu
+export AGENT_HANDS_CREDENTIALS_FILLED=1  # keep tests away from the real credentials store
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

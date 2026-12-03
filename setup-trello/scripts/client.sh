@@ -33,6 +33,14 @@ _trello_load_env() {
     done < "$config"
 }
 
+# Keys missing from the environment and .env come from the shared credentials store: the given command is re-run once through it. Returns, changing nothing, when no key is missing or setup-credentials is not installed.
+_trello_fill_credentials() {
+    local helper="${TRELLO_AUTH_DIR}/../setup-credentials/scripts/credentials.sh"
+    [ -f "$helper" ] || return 0
+    . "$helper"
+    agent_hands_credentials_reexec TRELLO_API_KEY TRELLO_TOKEN TRELLO_WRITE_TOKEN -- "$@"
+}
+
 _trello_ready() {
     _trello_require_var TRELLO_API_KEY || return 1
     _trello_require_var TRELLO_TOKEN || return 1

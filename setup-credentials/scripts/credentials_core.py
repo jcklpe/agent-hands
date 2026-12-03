@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -307,8 +308,8 @@ class Store:
         self.keyring.delete(check_name(name))
 
 
-def child_environment(store: Store, names: list[str], base: dict | None = None) -> tuple[dict, list[dict]]:
-    """Build a child environment holding the named credentials; fail before launch when any is missing."""
+def child_environment(store: Store, names: list[str], base: dict | None = None, allow_missing: bool = False) -> tuple[dict, list[dict]]:
+    """Build a child environment holding the named credentials; fail before launch when any is missing, unless missing ones are allowed."""
     env = dict(os.environ if base is None else base)
     reports = []
     missing = []
@@ -319,6 +320,86 @@ def child_environment(store: Store, names: list[str], base: dict | None = None) 
             missing.append(name)
         else:
             env[name] = result.value
-    if missing:
+    if missing and not allow_missing:
         raise CredentialError("credential_missing", "Missing credentials: " + ", ".join(missing))
     return env, reports
+
+
+def provider_value(name: str, store: Store | None = None, warn=None) -> str | None:
+    """For provider code that imports this module: the value, or None when the store holds nothing or is unusable because neither Infisical nor an OS store is available. Other failures raise CredentialError. Notices go to warn, never the value."""
+    try:
+        store = store or Store()
+        result = store.lookup(name)
+    except CredentialError as error:
+        if error.kind == "keyring_unavailable" and (store is None or not store.infisical):
+            return None
+        raise
+    for notice in result.notices:
+        (warn or (lambda text: print(f"WARNING: credentials store: {text}", file=sys.stderr)))(notice)
+    return result.value
+
+
+FILLED_MARKER = "AGENT_HANDS_CREDENTIALS_FILLED"
+
+
+def reexec_with(names: list[str], argv: list[str] | None = None) -> None:
+    """Re-run this Python program under `credentials.py run` so the named keys arrive in its environment. Returns, changing nothing, when re-running already happened or uv is missing."""
+    if os.environ.get(FILLED_MARKER) or not names:
+        return
+    uv = shutil.which("uv")
+    if not uv:
+        return
+    project = Path(__file__).resolve().parents[1]
+    command = [uv, "run", "--quiet", "--project", str(project), "--locked", "python", str(project / "scripts" / "credentials.py"), "run", "--allow-missing"]
+    for name in names:
+        command += ["--name", check_name(name)]
+    command += ["--", sys.executable, *(sys.argv if argv is None else argv)]
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execve(uv, command, dict(os.environ, **{FILLED_MARKER: "1"}))
+
+
+ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
+
+
+def env_file_values(path: Path) -> dict[str, list[str]]:
+    """Literal assignments in a provider .env file, parsed as data the way providers read them: trimmed, outer matching quotes removed. Each name maps to every value assigned to it."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        raise CredentialError("env_file_unreadable", "The env file could not be read as UTF-8 text") from None
+    values: dict[str, list[str]] = {}
+    for line in lines:
+        match = ASSIGNMENT.match(line)
+        if not match or line.strip().startswith("#"):
+            continue
+        value = match.group(2).strip()
+        if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
+            value = value[1:-1]
+        values.setdefault(match.group(1), []).append(value)
+    return values
+
+
+def remove_env_assignments(path: Path, names: set[str]) -> int:
+    """Remove the named assignment lines in place, keeping every other line and the file's permissions. Returns the number removed."""
+    raw = path.read_bytes()
+    kept, removed = [], 0
+    for line in raw.decode("utf-8").splitlines(keepends=True):
+        match = ASSIGNMENT.match(line.rstrip("\r\n"))
+        if match and match.group(1) in names and not line.strip().startswith("#"):
+            removed += 1
+            continue
+        kept.append(line)
+    mode = path.stat().st_mode & 0o777
+    descriptor, pending = tempfile.mkstemp(prefix=".env.credentials-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            os.chmod(pending, mode)
+            stream.write("".join(kept))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, path)
+    finally:
+        if os.path.exists(pending):
+            os.unlink(pending)
+    return removed

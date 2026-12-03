@@ -2,6 +2,7 @@
 ##- Test the bounded Odoo command surface without network access.
 
 set -eu
+export AGENT_HANDS_CREDENTIALS_FILLED=1  # keep tests away from the real credentials store
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL_DIR="$(cd "${TEST_DIR}/.." && pwd)"

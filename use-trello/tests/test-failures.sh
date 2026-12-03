@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 ##- Offline regression checks for snapshot replacement, pipeline errors, and partially completed links.
 set -eu
+export AGENT_HANDS_CREDENTIALS_FILLED=1  # keep tests away from the real credentials store
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TRELLO_AUTH_DIR="$(cd "$HERE/../../setup-trello" && pwd)"
 . "$TRELLO_AUTH_DIR/scripts/client.sh"

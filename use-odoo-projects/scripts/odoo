@@ -22,4 +22,5 @@ USAGE
         exit 0 ;;
 esac
 _odoo_load_env || exit 1
+_odoo_fill_credentials bash "${BASH_SOURCE[0]}" "$@"
 _odoo_dispatch "$@"

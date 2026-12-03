@@ -23,7 +23,8 @@ Run commands as `uv run --project setup-credentials --locked python setup-creden
 | --- | --- |
 | `status` | Shows the mode (`infisical` or `keyring`), the settings file, whether the `infisical` CLI is installed, and the backup's backend. |
 | `check NAME...` | Reports for each name whether it was found and where: `infisical`, `keyring`, `keyring-backup` or `missing`. Exit 1 when any is missing. |
-| `run --name NAME [--name NAME...] -- COMMAND...` | Runs the command with those credentials in its environment. A missing credential fails before the command starts. Backup use is reported on stderr. |
+| `run --name NAME [--name NAME...] [--allow-missing] -- COMMAND...` | Runs the command with those credentials in its environment. A missing credential fails before the command starts unless `--allow-missing` is given. Failures and backup use are reported on stderr, so the command's own output stays clean. |
+| `migrate --env-file PATH --name NAME... [--execute [--remove]]` | Moves named keys from a provider `.env` into the store. Without `--execute` it previews, per name, whether the file assigns it and whether the store already has the same value. `--execute` saves and reads each back; `--execute --remove` then deletes only those assignment lines, keeping the file's other lines and permissions. Refuses a name assigned twice, and keeps the file when any key does not read back. Names only in output. |
 | `configure --project-id ID [--environment ENV] [--path PATH] [--domain URL]` | Previews the Infisical settings; add `--execute` to save. `--keyring-only` removes them. `--terminal PREFIX...` sets the Linux terminal app, for example `--terminal tabby run`. |
 | `login` | Signs this machine in to Infisical with the user's own account through the browser. |
 | `prompt NAME` | Asks the human for the key in a hidden prompt and saves it to Infisical when configured, otherwise on this machine. Returns `saved` or `cancelled`. |
@@ -32,6 +33,14 @@ Run commands as `uv run --project setup-credentials --locked python setup-creden
 | `forget NAME` | Removes only this machine's saved copy. |
 
 Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, matching what each provider already reads.
+
+## Provider wiring
+A provider's environment and `.env` still win, so a key keeps working where it is until it is migrated.
+- **Python providers with their own environment** (Canvas, Slack) import `credentials_core` from the sibling folder and call `provider_value(NAME)`. Their environments include `keyring` for the backup.
+- **Bash providers** (Trello, Odoo) source `scripts/credentials.sh` and call `agent_hands_credentials_reexec NAME... -- COMMAND...` after loading their `.env`. When a name is missing it re-runs the command once through `run --allow-missing`, marked with `AGENT_HANDS_CREDENTIALS_FILLED=1` so it never loops.
+- **Python providers on the system interpreter** (Eventbrite) call `reexec_with([NAME])`, the same re-run in Python.
+
+Provider tests set `AGENT_HANDS_CREDENTIALS_FILLED=1` or replace the lookup, so they never reach the real store.
 
 ## How lookup behaves
 - **No Infisical settings:** reads and writes the OS credential store only.
@@ -52,4 +61,4 @@ Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden b
 Run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. The key goes to Infisical when it is configured, otherwise to this machine's OS credential store. Only the outcome comes back to the agent. The human can also add the key on Infisical's website. Then `check` the name.
 
 ## Limits
-Canvas reads an account's token from this store when the environment and its `.env` lack it; other providers still use their own `.env` files until each is migrated. Reads, login, not-found handling, a write with read-back, and removal of the backup copy after a key is deleted in Infisical have been checked against a real account with CLI 0.45.17, using a synthetic value; the other cases are tested against a fake CLI. Keys are written as shared secrets; the CLI's `secrets delete` defaults to personal secrets, so deleting one by hand needs `--type shared`. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.
+Canvas, Slack, Trello, Odoo and Eventbrite fall back to this store when a key is missing from the environment and their `.env`; Google and Microsoft do not yet. Reads, login, not-found handling, a write with read-back, and removal of the backup copy after a key is deleted in Infisical have been checked against a real account with CLI 0.45.17, using a synthetic value; the other cases are tested against a fake CLI. Keys are written as shared secrets; the CLI's `secrets delete` defaults to personal secrets, so deleting one by hand needs `--type shared`. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.

@@ -8,7 +8,7 @@ class MutationTests(unittest.TestCase):
  def setUp(self):
   self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.dir=Path(self.temp.name);self.state=self.dir/'state.json';self.bin=self.dir/'bin';self.bin.mkdir()
   fixture=Path(__file__).with_name('trello_http_fixture.py');(self.bin/'curl').write_text('#!/bin/sh\nexec '+__import__('shlex').quote(__import__('sys').executable)+' '+__import__('shlex').quote(str(fixture))+' "$@"\n');(self.bin/'curl').chmod(0o755)
-  (self.dir/'empty.env').touch();self.env=dict(os.environ,PATH=str(self.bin)+':/opt/homebrew/bin:/usr/bin:/bin',TRELLO_ENV_FILE=str(self.dir/'empty.env'),TRELLO_TEST_STATE=str(self.state),TRELLO_API_KEY='synthetic-key',TRELLO_TOKEN='synthetic-read',TRELLO_BOARD_IDS=BOARD)
+  (self.dir/'empty.env').touch();self.env=dict(os.environ,PATH=str(self.bin)+':/opt/homebrew/bin:/usr/bin:/bin',TRELLO_ENV_FILE=str(self.dir/'empty.env'),TRELLO_TEST_STATE=str(self.state),TRELLO_API_KEY='synthetic-key',TRELLO_TOKEN='synthetic-read',TRELLO_BOARD_IDS=BOARD,AGENT_HANDS_CREDENTIALS_FILLED='1')
   self.env.pop('TRELLO_WRITE_TOKEN',None);self.reset()
  def reset(self,**extra):
   cards={x:dict(id=x,idBoard=BOARD,idList=LIST,name='Original '+x[0],desc='Original text',start=None,idLabels=[LABEL],closed=False,url='https://trello.com/c/'+x) for x in [CARD,NEXT]}

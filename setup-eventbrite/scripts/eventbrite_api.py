@@ -26,6 +26,17 @@ def identifier(value):
     return value
 
 
+def fill_from_credentials_store(names):
+    """Re-run this program once through the shared credentials store so the named keys arrive in its environment. Returns, changing nothing, when setup-credentials is not installed or the program already ran through it."""
+    scripts = Path(__file__).resolve().parents[2] / 'setup-credentials/scripts'
+    if not (scripts / 'credentials_core.py').is_file():
+        return
+    if str(scripts) not in sys.path:
+        sys.path.append(str(scripts))
+    from credentials_core import reexec_with
+    reexec_with(names)
+
+
 def token(profile):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', profile):
         raise Error("Invalid local profile name.")
@@ -45,6 +56,8 @@ def token(profile):
         if not path.is_file():
             raise Error("Expected an Eventbrite .env file.")
         secret = env_values(path).get('EVENTBRITE_PRIVATE_TOKEN')
+    if not secret and profile == 'default':
+        fill_from_credentials_store(['EVENTBRITE_PRIVATE_TOKEN'])
     if not secret or not re.fullmatch(r'[A-Za-z0-9._~-]+', secret):
         raise Error("Missing or invalid local Eventbrite private token. See setup-eventbrite/SKILL.md.")
     return secret

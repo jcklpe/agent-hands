@@ -271,9 +271,17 @@ class CommandTests(unittest.TestCase):
 
     def test_run_missing_fails_before_launch(self):
         s, _ = store()
-        code, out, _ = self.run_cli(["run", "--name", "TOKEN", "--", "false"], s)
+        code, out, err = self.run_cli(["run", "--name", "TOKEN", "--", "false"], s)
         self.assertEqual(code, 2)
-        self.assertEqual(json.loads(out)["status"], "credential_missing")
+        self.assertEqual(out, "")
+        self.assertEqual(json.loads(err)["status"], "credential_missing")
+
+    def test_run_allow_missing_starts_with_what_exists(self):
+        s, _ = store(keyring_values={("agent-hands", "TOKEN"): MARKER})
+        child = [sys.executable, "-c", "import os,sys; sys.exit(0 if os.environ.get('TOKEN') == %r and 'OTHER' not in os.environ else 5)" % MARKER]
+        code, out, err = self.run_cli(["run", "--allow-missing", "--name", "TOKEN", "--name", "OTHER", "--", *child], s)
+        self.assertEqual(code, 0)
+        self.assertNotIn(MARKER, out + err)
 
     def test_configure_previews_then_saves_privately(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -432,6 +440,104 @@ class SaveTests(unittest.TestCase):
         s, _ = store()
         with self.assertRaises(CredentialError):
             s.save("TOKEN", "")
+
+
+class MigrateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.env = Path(directory.name) / ".env"
+        self.env.write_text(f"# keep me\nPROVIDER_TOKEN=\"{MARKER}\"\nexport PROVIDER_KEY={MARKER}-key\nPROVIDER_PATH=/not/secret\n")
+        self.env.chmod(0o600)
+        self.cli = StatefulInfisical()
+        self.backend = FakeKeyring()
+        self.store = Store({"infisical": SETTINGS}, infisical=Infisical(SETTINGS, executable="/fake/infisical", runner=self.cli), keyring_store=Keyring(self.backend))
+
+    def migrate(self, *extra):
+        out = io.StringIO()
+        with mock.patch.object(credentials, "Store", return_value=self.store), redirect_stdout(out):
+            code = credentials.main(["migrate", "--env-file", str(self.env), "--name", "PROVIDER_TOKEN", "--name", "PROVIDER_KEY", *extra])
+        self.assertNotIn(MARKER, out.getvalue())
+        return code, json.loads(out.getvalue())
+
+    def test_preview_changes_nothing(self):
+        before = self.env.read_text()
+        code, report = self.migrate()
+        self.assertEqual((code, report["status"]), (0, "preview"))
+        self.assertEqual([row["store"] for row in report["credentials"]], ["absent", "absent"])
+        self.assertEqual(self.env.read_text(), before)
+        self.assertEqual(self.cli.values, {})
+
+    def test_execute_saves_and_verifies_then_remove_deletes_only_moved_lines(self):
+        before = self.env.read_text()
+        code, report = self.migrate("--execute")
+        self.assertEqual((code, report["status"]), (0, "saved"))
+        self.assertEqual(self.cli.values, {"PROVIDER_TOKEN": MARKER, "PROVIDER_KEY": MARKER + "-key"})
+        self.assertEqual(self.env.read_text(), before)
+        code, report = self.migrate("--execute", "--remove")
+        self.assertEqual((code, report["status"], report["lines_removed"]), (0, "moved", 2))
+        self.assertEqual(self.env.read_text(), "# keep me\nPROVIDER_PATH=/not/secret\n")
+        self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(len([c for c in self.cli.calls if c[1:3] == ["secrets", "set"]]), 2)
+
+    def test_unverified_write_keeps_the_file(self):
+        self.cli.lose_writes = True
+        before = self.env.read_text()
+        code, report = self.migrate("--execute", "--remove")
+        self.assertEqual((code, report["status"]), (2, "save_unverified"))
+        self.assertEqual(self.env.read_text(), before)
+
+    def test_duplicate_assignment_is_refused(self):
+        self.env.write_text(self.env.read_text() + "PROVIDER_TOKEN=other\n")
+        code, report = self.migrate("--execute", "--remove")
+        self.assertEqual((code, report["status"]), (2, "refused"))
+        self.assertEqual(self.cli.values, {})
+
+    def test_store_outage_is_refused(self):
+        self.cli.values = {}
+        self.store.infisical.runner = fake_runner(returncode=1, stderr="network down")
+        code, report = self.migrate("--execute", "--remove")
+        self.assertEqual((code, report["status"]), (2, "refused"))
+        self.assertIn("PROVIDER_TOKEN", self.env.read_text())
+
+
+class ReexecTests(unittest.TestCase):
+    def test_python_reexec_builds_a_value_free_command(self):
+        from credentials_core import FILLED_MARKER, reexec_with
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch("credentials_core.shutil.which", return_value="/fake/uv"), mock.patch("credentials_core.os.execve") as execve:
+            os.environ.pop(FILLED_MARKER, None)
+            reexec_with(["PROVIDER_TOKEN"], argv=["tool.py", "whoami"])
+        path, command, env = execve.call_args.args
+        self.assertEqual(path, "/fake/uv")
+        self.assertEqual(command[command.index("run", 3):command.index("--", 3) + 1], ["run", "--allow-missing", "--name", "PROVIDER_TOKEN", "--"])
+        self.assertEqual(command[-2:], ["tool.py", "whoami"])
+        self.assertEqual(env[FILLED_MARKER], "1")
+
+    def test_python_reexec_runs_once(self):
+        from credentials_core import FILLED_MARKER, reexec_with
+        with mock.patch.dict(os.environ, {FILLED_MARKER: "1"}), mock.patch("credentials_core.os.execve") as execve:
+            reexec_with(["PROVIDER_TOKEN"])
+        execve.assert_not_called()
+
+    def bash(self, script, env):
+        helper = Path(__file__).resolve().parents[1] / "scripts" / "credentials.sh"
+        return subprocess.run(["bash", "-c", f". {helper}; {script}"], capture_output=True, text=True, env=env, timeout=30)
+
+    def test_bash_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "uv"
+            fake.write_text("#!/bin/sh\necho \"FILLED=$AGENT_HANDS_CREDENTIALS_FILLED ARGS=$*\"\n")
+            fake.chmod(0o755)
+            base = {"PATH": f"{directory}:/usr/bin:/bin"}
+            done = self.bash('agent_hands_credentials_reexec PROVIDER_TOKEN PROVIDER_KEY -- tool arg; echo continued', {**base, "PROVIDER_KEY": "set"})
+            self.assertIn("FILLED=1", done.stdout)
+            self.assertIn("run --allow-missing --name PROVIDER_TOKEN -- tool arg", done.stdout)
+            self.assertNotIn("PROVIDER_KEY", done.stdout)
+            self.assertNotIn("continued", done.stdout)
+            done = self.bash('agent_hands_credentials_reexec PROVIDER_TOKEN -- tool; echo continued', {**base, "PROVIDER_TOKEN": "set"})
+            self.assertEqual(done.stdout.strip(), "continued")
+            done = self.bash('agent_hands_credentials_reexec PROVIDER_TOKEN -- tool; echo continued', {**base, "AGENT_HANDS_CREDENTIALS_FILLED": "1"})
+            self.assertEqual(done.stdout.strip(), "continued")
 
 
 if __name__ == "__main__":

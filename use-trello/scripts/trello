@@ -42,6 +42,7 @@ USAGE
         exit 0 ;;
 esac
 _trello_load_env || exit 1
+_trello_fill_credentials bash "${BASH_SOURCE[0]}" "$command_name" "$@"
 case "$command_name" in
     list-boards) _trello_list_boards "$@" ;;
     list-lists) _trello_list_lists "$@" ;;

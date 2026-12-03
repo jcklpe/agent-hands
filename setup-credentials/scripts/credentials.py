@@ -11,7 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from credentials_core import CredentialError, Store, check_name, child_environment, config_path, load_config  # noqa: E402
+import hmac  # noqa: E402
+
+from credentials_core import CredentialError, Store, check_name, child_environment, config_path, env_file_values, load_config, remove_env_assignments  # noqa: E402
 from credentials_prompt import prompt_and_save, terminal_prompt_child  # noqa: E402
 
 DEFAULT_DOMAIN = "https://app.infisical.com"
@@ -59,7 +61,11 @@ def cmd_run(args) -> int:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         return fail(CredentialError("usage", "Give the command to run after --"))
-    env, reports = child_environment(Store(), args.name)
+    try:
+        env, reports = child_environment(Store(), args.name, allow_missing=args.allow_missing)
+    except CredentialError as error:
+        print(json.dumps({"status": error.kind, "message": str(error)}), file=sys.stderr)
+        return 2
     notices = [notice for report in reports for notice in report["notices"]]
     if notices:
         print(json.dumps({"credentials_notices": notices}), file=sys.stderr)
@@ -74,6 +80,56 @@ def cmd_prompt(args) -> int:
 def cmd_sync(_args) -> int:
     report = Store().sync()
     return emit({"status": "synced", **report, "note": "Names only. Keys deleted in Infisical leave this machine's backup at their next lookup."})
+
+
+def cmd_migrate(args) -> int:
+    """Move named keys from a provider .env file into the store: preview, then save and verify, then optionally remove the moved lines."""
+    path = Path(args.env_file).expanduser()
+    if not path.is_file():
+        return fail(CredentialError("env_file_missing", "The env file does not exist"))
+    in_file = env_file_values(path)
+    store = Store()
+    rows, problems = [], []
+    for name in args.name:
+        assigned = in_file.get(name, [])
+        row = {"name": name, "assignments_in_file": len(assigned)}
+        if len(assigned) > 1:
+            problems.append(f"{name} is assigned more than once in the file")
+        try:
+            current = store.lookup(name)
+            row["store_source"] = current.source
+            row["store"] = "absent" if current.value is None else ("same" if assigned and hmac.compare_digest(current.value, assigned[0]) else "different")
+        except CredentialError as error:
+            row["store"] = error.kind
+            problems.append(f"{name}: {error}")
+        rows.append(row)
+    if problems:
+        return emit({"status": "refused", "store_mode": store.mode, "credentials": rows, "problems": problems}, 2)
+    if not args.execute:
+        return emit({"status": "preview", "store_mode": store.mode, "env_file": str(path), "credentials": rows,
+                     "next": "Repeat with --execute to save keys present in the file; add --remove to then delete their lines from the file"})
+    notices = []
+    for row in rows:
+        assigned = in_file.get(row["name"], [])
+        if not assigned:
+            continue
+        if not assigned[0]:
+            return emit({"status": "refused", "credentials": rows, "problems": [f"{row['name']} is empty in the file"]}, 2)
+        if row["store"] != "same":
+            notices += store.save(row["name"], assigned[0])
+        check = store.lookup(row["name"])
+        row["store"] = "same" if check.value is not None and hmac.compare_digest(check.value, assigned[0]) else "different"
+        row["store_source"] = check.source
+    unverified = [row["name"] for row in rows if row["assignments_in_file"] and row["store"] != "same"]
+    if unverified:
+        return emit({"status": "unverified", "credentials": rows, "problems": [f"{name} did not read back from the store" for name in unverified]}, 2)
+    removed = 0
+    if args.remove:
+        removed = remove_env_assignments(path, {row["name"] for row in rows if row["assignments_in_file"]})
+        for row in rows:
+            row["assignments_in_file"] = 0
+    return emit({"status": "moved" if args.remove else "saved", "store_mode": store.mode, "env_file": str(path), "credentials": rows, "lines_removed": removed, "notices": notices,
+                 "next": None if args.remove else "Repeat with --execute --remove to delete the moved lines from the file"})
 
 
 def cmd_forget(args) -> int:
@@ -134,10 +190,16 @@ def main(argv=None) -> int:
     check.add_argument("names", nargs="+", type=check_name_arg)
     run = sub.add_parser("run", help="Run a command with named credentials in its environment")
     run.add_argument("--name", action="append", required=True, type=check_name_arg)
+    run.add_argument("--allow-missing", action="store_true", help="Start the command even when some names are not in the store")
     run.add_argument("command", nargs=argparse.REMAINDER)
     prompt = sub.add_parser("prompt", help="Ask the human for a key in a hidden prompt and save it on this machine")
     prompt.add_argument("name", type=check_name_arg)
     sub.add_parser("sync", help="Copy every Infisical key into this machine's backup")
+    migrate = sub.add_parser("migrate", help="Move named keys from a provider .env file into the store")
+    migrate.add_argument("--env-file", required=True)
+    migrate.add_argument("--name", action="append", required=True, type=check_name_arg)
+    migrate.add_argument("--execute", action="store_true")
+    migrate.add_argument("--remove", action="store_true", help="With --execute, delete the moved lines once each key reads back from the store")
     forget = sub.add_parser("forget", help="Remove this machine's saved copy of a credential")
     forget.add_argument("name", type=check_name_arg)
     configure = sub.add_parser("configure", help="Preview or save the credentials settings")
@@ -155,7 +217,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command_name == "_terminal-prompt":
         return terminal_prompt_child(args.name, args.status_file)
-    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "sync": cmd_sync, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
+    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "sync": cmd_sync, "migrate": cmd_migrate, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
     try:
         return handlers[args.command_name](args)
     except CredentialError as error:

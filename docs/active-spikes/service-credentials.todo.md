@@ -22,8 +22,8 @@ None.
 - [ ] Store Google refresh tokens in Infisical and keep access tokens local, per [Google OAuth](service-credentials.md#google-oauth). Write back to Infisical only after a fresh sign-in.
 - [x] Build the hidden key prompt per [Hidden key prompt](service-credentials.md#hidden-key-prompt) and check on each OS that the typed value never reaches agent-visible output. Built and tested with fakes on 2026-12-03, and the macOS dialog tried by the user the same day; Windows and Linux are untried.
 - [ ] Add guided setup per provider: browser login where the provider supports it, otherwise a hidden prompt that writes straight to the configured backend. Setup opens the provider's key page when it knows it.
-- [ ] Add a migration command that moves one provider's existing `.env` values into the configured backend after a preview, verifies a read, and only then offers to remove the old file. One provider at a time, starting with a synthetic one.
-- [ ] Update each provider's setup and use skills to name the lookup layer instead of `.env` files, keeping the current files working until a provider is migrated. Canvas done 2026-12-03: `.env` and environment first, then the store, and token renewal saves the successor wherever the current token is kept.
+- [x] Add a migration command that moves one provider's existing `.env` values into the configured backend after a preview, verifies a read, and only then removes the moved lines. Done 2026-12-03 as `migrate`, tested with synthetic files.
+- [ ] Update each provider's setup and use skills to name the lookup layer instead of `.env` files, keeping the current files working until a provider is migrated. Canvas done 2026-12-03: `.env` and environment first, then the store, and token renewal saves the successor wherever the current token is kept. Slack, Trello, Odoo and Eventbrite wired the same day (direct lookup for Slack, re-run through `credentials.py run` for the Bash providers and Eventbrite). Google and Microsoft remain.
 
 ## Acceptance checks
 | Check | Pass condition |

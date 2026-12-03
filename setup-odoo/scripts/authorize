@@ -12,6 +12,7 @@ case "${1:-help}" in
     *) _odoo_error 'Unknown authorization command'; exit 1 ;;
 esac
 _odoo_load_env || exit 1
+_odoo_fill_credentials bash "${BASH_SOURCE[0]}" "$@"
 _odoo_account_exists "$2" || { _odoo_error 'Account alias not found'; exit 1; }
 _odoo_base_url "$2" >/dev/null || exit 1
 _odoo_api_key "$2" >/dev/null || exit 1
