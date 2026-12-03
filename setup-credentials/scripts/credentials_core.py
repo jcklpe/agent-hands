@@ -239,7 +239,7 @@ class Store:
         return Result(name, value, "keyring-backup", [f"{reason}; used the saved copy on this machine, which may be out of date"])
 
     def save(self, name: str, value: str) -> list[str]:
-        """Save a value a program produced, such as a renewed token, to the primary store and read it back. Keys a person types go to Infisical's own page or the hidden prompt instead."""
+        """Save a value to the primary store (Infisical when configured, otherwise the OS store) and read it back."""
         check_name(name)
         if not value:
             raise CredentialError("empty_value", "An empty value was not saved")
@@ -256,14 +256,6 @@ class Store:
         except CredentialError as error:
             return [f"No backup copy saved: {error}"]
         return []
-
-    def save_local(self, name: str, value: str) -> None:
-        check_name(name)
-        if self.infisical:
-            raise CredentialError("use_infisical", "Infisical is configured, so add or change this key in Infisical instead")
-        if not value:
-            raise CredentialError("empty_value", "An empty value was not saved")
-        self.keyring.set(name, value)
 
     def forget_local(self, name: str) -> None:
         self.keyring.delete(check_name(name))

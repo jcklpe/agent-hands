@@ -155,12 +155,6 @@ class LookupTests(unittest.TestCase):
             with self.assertRaises(CredentialError):
                 s.lookup(bad)
 
-    def test_save_local_refused_when_infisical_configured(self):
-        s, _ = store(infisical_with(MARKER))
-        with self.assertRaises(CredentialError) as caught:
-            s.save_local("TOKEN", MARKER)
-        self.assertEqual(caught.exception.kind, "use_infisical")
-
 
 class ChildEnvironmentTests(unittest.TestCase):
     def test_injects_named_values(self):
@@ -209,10 +203,22 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(prompt.prompt_and_save("TOKEN", s, platform="win32", runner=fake_runner(MARKER)), "saved")
         self.assertEqual(backend.values[("agent-hands", "TOKEN")], MARKER)
 
-    def test_prompt_refused_with_infisical(self):
-        s, _ = store(infisical_with(MARKER))
-        with self.assertRaises(CredentialError):
-            prompt.prompt_and_save("TOKEN", s, platform="darwin", runner=fake_runner(MARKER))
+    def test_prompt_saves_to_infisical_when_configured(self):
+        cli = StatefulInfisical()
+        backend = FakeKeyring()
+        s = Store({"infisical": SETTINGS}, infisical=Infisical(SETTINGS, executable="/fake/infisical", runner=cli), keyring_store=Keyring(backend))
+        dialogs = []
+
+        def dialog(command, **kwargs):
+            dialogs.append(command)
+            return subprocess.CompletedProcess(command, 0, MARKER + "\n", "")
+
+        self.assertEqual(prompt.prompt_and_save("TOKEN", s, platform="darwin", runner=dialog), "saved")
+        self.assertEqual(cli.values["TOKEN"], MARKER)
+        self.assertEqual(backend.values[("agent-hands", "TOKEN")], MARKER)
+        self.assertIn("to your Infisical project", " ".join(dialogs[0]))
+        for command in cli.calls:
+            self.assertNotIn(MARKER, " ".join(command))
 
     def test_terminal_prefix_choice(self):
         self.assertEqual(prompt.terminal_command({"terminal": ["tabby", "run"]}), ["tabby", "run"])

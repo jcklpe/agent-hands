@@ -23,7 +23,7 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 | Lookup | One small Agent Hands function that provider scripts call by name, such as `canvas` / `api_token`, in place of reading `.env` files | Non-secret settings (account aliases, base URLs, defaults) stay in local config. |
 | Primary store | Infisical | Each machine logs in once through the browser with the user's own account (`infisical login`); there are no per-machine identities. Keys are read from one shared project that the user can edit on the web. |
 | Backup store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and GNOME Keyring on Linux. Agent Hands targets desktop machines; a Linux machine with no Secret Service running is unsupported for the backup, and the lookup says so rather than falling back to a file. |
-| Setup | One guided setup command per provider | Browser login where the provider supports it. Otherwise, with Infisical configured, setup opens the provider's key page and the matching Infisical page, and the human pastes the key into Infisical. Without Infisical, setup asks for the key in a hidden prompt and writes it to `keyring`. |
+| Setup | One guided setup command per provider | Browser login where the provider supports it. Otherwise setup opens the provider's key page and asks for the key in a hidden prompt, which saves it to Infisical when configured and to `keyring` otherwise. Adding the key on Infisical's own page also works. |
 
 ## How the backup works
 - **No Infisical configured:** the lookup reads and writes `keyring` only.
@@ -32,7 +32,7 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 - **Infisical answers that a key no longer exists:** the lookup deletes the saved copy and fails. A key removed in Infisical stops working on every machine at its next successful lookup.
 
 ## Hidden key prompt
-Used only when Infisical is not configured. The agent gets back only `saved` or `cancelled`, never the value.
+Saves the typed key to Infisical when it is configured, otherwise to `keyring`. The agent gets back only `saved` or `cancelled`, never the value.
 - **macOS:** a built-in dialog with hidden input.
 - **Windows:** the PowerShell credential box.
 - **Linux:** a small text prompt in a new window of the user's own terminal app (Tabby for this user; GNOME Terminal is the fallback), which setup opens. The agent did not start that terminal session and cannot read what is typed into it. The prompt saves the key itself and reports only the outcome. Desktop dialog tools such as `zenity` vary too much between installs to rely on.

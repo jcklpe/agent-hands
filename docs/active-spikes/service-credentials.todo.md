@@ -9,7 +9,7 @@ reviewed: 2026-12-03
 [Decision and design](service-credentials.md). **The user selected the design on 2026-12-03:** a credential lookup layer with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup. Implementation is in progress.
 
 ## Current state
-The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests. On the user's Mac, the Keychain round-trip and the hidden dialog passed with synthetic values, the user's free Infisical account and project are configured, this machine is signed in, and a live read of an absent name returned not-found. Canvas reads tokens from the store when its `.env` and the environment lack them and renews them in place; no real key has been moved yet. Other providers still read plain files under `~/.agent-hands/<provider>/config/`.
+The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests. On the user's Mac, the Keychain round-trip and the hidden dialog passed with synthetic values, the user's free Infisical account and project are configured, this machine is signed in, and a live read of an absent name returned not-found. Canvas reads tokens from the store when its `.env` and the environment lack them and renews them in place. The user's `ut` Canvas token moved to Infisical on 2026-12-03 through the macOS dialog, and `whoami` confirmed it. Other providers still read plain files under `~/.agent-hands/<provider>/config/`.
 
 ## Open questions before coding
 None.
@@ -36,10 +36,11 @@ None.
 
 ## Live setup — exact scope required
 - [x] 2026-12-03: with the user's approval, installed the official CLI through Homebrew, configured the user's project and signed in this Mac.
-- [ ] Before migrating a real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
+- [x] 2026-12-03: with the user's approval, wrote, read back and deleted a synthetic key in Infisical, then moved the `ut` Canvas token: the user typed it into the dialog, a value comparison with `.env` matched, its `.env` line was removed, and `check` and `whoami` passed.
+- [ ] Before migrating another real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
 
 ## Done
 - [x] 2026-10-31: selected Bitwarden Secrets Manager Free with `bws` for runtime service credentials, with native setup and no human terminal use.
 - [x] 2026-12-03: replaced that selection. `bws` and the Secrets Manager server are not open source, which the user set as a firm requirement, and the real need is setup across macOS, Linux and Windows plus easy setup for other people. Compared Bitwarden Password Manager `bw`, 1Password, SOPS with age, and Infisical; the user selected Infisical as the primary store with `keyring` as the backup, and Google refresh tokens synced through Infisical with access tokens kept on each machine. Website logins during browser automation stay with the agent's own browser profile and human handoff.
 - [x] 2026-12-03: each machine reaches Infisical by the user's own `infisical login` in the browser, one account for all machines. No machine identities.
-- [x] 2026-12-03: with Infisical, keys are pasted into Infisical's own web page. Without it, the hidden prompt is a native dialog on macOS and Windows and a prompt in a separate window of the user's own terminal app on Linux. Agent Hands targets desktop machines, so Linux without a Secret Service is unsupported for the backup.
+- [x] 2026-12-03: the hidden prompt saves to Infisical when it is configured, otherwise to `keyring`; adding a key on Infisical's own page also works. It began as keyring-only with keys pasted on Infisical's page, and the user asked for the dialog once Infisical writes existed. The prompt is a native dialog on macOS and Windows and a prompt in a separate window of the user's own terminal app on Linux. Agent Hands targets desktop machines, so Linux without a Secret Service is unsupported for the backup.

@@ -16,13 +16,17 @@ CANCELLED = "cancelled"
 SAVED = "saved"
 
 
-def _dialog_text(name: str) -> str:
-    return f"Paste the value for {name}. It is saved on this computer for Agent Hands and is not shown to the agent."
+def _dialog_text(name: str, where: str = "on this computer") -> str:
+    return f"Paste the value for {name}. It is saved {where} for Agent Hands and is not shown to the agent."
 
 
-def ask_macos(name: str, runner=subprocess.run) -> str | None:
+def _destination(store: Store | None) -> str:
+    return "to your Infisical project" if store is not None and store.infisical else "on this computer"
+
+
+def ask_macos(name: str, runner=subprocess.run, where: str = "on this computer") -> str | None:
     script = [
-        "-e", f'display dialog "{_dialog_text(name)}" default answer "" with hidden answer with title "Agent Hands" buttons {{"Cancel", "Save"}} default button "Save"',
+        "-e", f'display dialog "{_dialog_text(name, where)}" default answer "" with hidden answer with title "Agent Hands" buttons {{"Cancel", "Save"}} default button "Save"',
         "-e", "text returned of result",
     ]
     try:
@@ -36,9 +40,9 @@ def ask_macos(name: str, runner=subprocess.run) -> str | None:
     return done.stdout.rstrip("\r\n")
 
 
-def ask_windows(name: str, runner=subprocess.run) -> str | None:
+def ask_windows(name: str, runner=subprocess.run, where: str = "on this computer") -> str | None:
     command = (
-        f"$c = Get-Credential -UserName '{name}' -Message '{_dialog_text(name)}'; "
+        f"$c = Get-Credential -UserName '{name}' -Message '{_dialog_text(name, where)}'; "
         "if ($c) { [Console]::Out.Write($c.GetNetworkCredential().Password) } else { exit 3 }"
     )
     try:
@@ -97,6 +101,7 @@ def terminal_prompt_child(name: str, status_file: Path, store: Store | None = No
     import getpass  # noqa: PLC0415
 
     read = read or (lambda: getpass.getpass(f"Paste the value for {name} (hidden), then press Enter. Leave it empty to cancel: "))
+    store = store or Store()
     outcome = SAVED
     try:
         check_name(name)
@@ -104,7 +109,7 @@ def terminal_prompt_child(name: str, status_file: Path, store: Store | None = No
         if not value:
             outcome = CANCELLED
         else:
-            (store or Store()).save_local(name, value)
+            store.save(name, value)
     except (KeyboardInterrupt, EOFError):
         outcome = CANCELLED
     except CredentialError as error:
@@ -114,16 +119,15 @@ def terminal_prompt_child(name: str, status_file: Path, store: Store | None = No
 
 
 def prompt_and_save(name: str, store: Store, platform: str = sys.platform, **hooks) -> str:
+    """Ask for a key and save it to the primary store: Infisical when configured, otherwise this machine's OS store."""
     check_name(name)
-    if store.infisical:
-        raise CredentialError("use_infisical", "Infisical is configured, so add this key on Infisical's website instead")
     if platform == "darwin":
-        value = ask_macos(name, **hooks)
+        value = ask_macos(name, where=_destination(store), **hooks)
     elif platform == "win32":
-        value = ask_windows(name, **hooks)
+        value = ask_windows(name, where=_destination(store), **hooks)
     else:
         return ask_in_terminal(name, store.config, **hooks)
     if not value:
         return CANCELLED
-    store.save_local(name, value)
+    store.save(name, value)
     return SAVED
