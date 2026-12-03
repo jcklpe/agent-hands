@@ -66,14 +66,42 @@ def leaf_errors(error):
         yield error
 
 
-async def forward(source, sink, label, scope):
+def add_http_headers(item):
+    """Restore the HTTP headers that a modern MCP request cannot carry over stdio."""
+    from mcp.shared.inbound import (
+        MCP_METHOD_HEADER,
+        MCP_NAME_HEADER,
+        MCP_PROTOCOL_VERSION_HEADER,
+        NAME_BEARING_METHODS,
+        encode_header_value,
+    )
+    from mcp.shared.message import ClientMessageMetadata, SessionMessage
+    from mcp_types import PROTOCOL_VERSION_META_KEY, JSONRPCRequest
+    from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+
+    message = item.message
+    if not isinstance(message, JSONRPCRequest):
+        return item
+    params = message.params or {}
+    metadata = params.get("_meta")
+    version = metadata.get(PROTOCOL_VERSION_META_KEY) if isinstance(metadata, dict) else None
+    if version not in MODERN_PROTOCOL_VERSIONS:
+        return item
+    headers = {MCP_PROTOCOL_VERSION_HEADER: version, MCP_METHOD_HEADER: message.method}
+    name = params.get(NAME_BEARING_METHODS.get(message.method))
+    if isinstance(name, str):
+        headers[MCP_NAME_HEADER] = encode_header_value(name)
+    return SessionMessage(message, ClientMessageMetadata(headers=headers))
+
+
+async def forward(source, sink, label, scope, transform=None):
     """Copy messages from one side to the other; either side ending stops the relay."""
     try:
         async for item in source:
             if isinstance(item, Exception):
                 print(f"penpot-mcp: dropped an unreadable message from the {label}: {type(item).__name__}", file=sys.stderr)
                 continue
-            await sink.send(item)
+            await sink.send(transform(item) if transform else item)
     finally:
         scope.cancel()
 
@@ -86,7 +114,7 @@ async def relay(url):
     async with stdio_server() as (client_read, client_write), client_write:
         async with streamable_http_client(url) as (server_read, server_write), server_write:
             async with anyio.create_task_group() as group:
-                group.start_soon(forward, client_read, server_write, "client", group.cancel_scope)
+                group.start_soon(forward, client_read, server_write, "client", group.cancel_scope, add_http_headers)
                 group.start_soon(forward, server_read, client_write, "server", group.cancel_scope)
 
 
