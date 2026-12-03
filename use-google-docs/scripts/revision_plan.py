@@ -62,10 +62,11 @@ def prepare(document, tab_id, plan, api):
         if start==end and start and spans[start-1][1]!=spans[start][0]:
             raise ValueError('Insertion touches a native object boundary; select another anchor')
         first=spans[start][0];last=spans[end-1][1] if end>start else first
+        # Insert after the preimage before suggesting its deletion, keeping old wording first in native review order.
+        if op['new']:
+            requests.append({'insertText':{'location':{'tabId':tab_id,'index':last},'text':op['new']}})
         if op['old']:
             requests.append({'deleteContentRange':{'range':{'tabId':tab_id,'startIndex':first,'endIndex':last}}})
-        if op['new']:
-            requests.append({'insertText':{'location':{'tabId':tab_id,'index':first},'text':op['new']}})
     return requests
 
 

@@ -18,3 +18,6 @@ Offline unit tests cover source/target fidelity and the specific failure boundar
 
 ## Disposable-host test
 Applied a corrected six-edit synthetic plan to an authorized disposable native document. Six suggestions persisted and both text projections matched. Pre-dispatch comparison review exposed newline-boundary and positional-pairing defects; the shared utility now has explicit native-lines mode and two additional regressions (12 tests pass). No faulty plan was dispatched. Browser sign-in prevented visual inspection; human readability and formatting remain pending. Private target/recovery pointers stay in the consumer spike.
+
+## Deletion-first default
+Human review approved deletion-before-addition presentation in the disposable native test. Updated the revision-plan adapter to insert at the old range’s end before marking it deleted. Added a request-order/index regression and updated the readback fixture. All 59 Docs tests pass. Existing-suggestion overlap handling remains unchanged.

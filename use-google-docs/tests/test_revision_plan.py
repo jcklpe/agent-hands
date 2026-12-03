@@ -14,8 +14,12 @@ def plan(source,start,end,new):
 class PlanTests(unittest.TestCase):
  def test_unicode_mapping(self):
   text='😀 red balloon\n';p=plan(text,2,5,'blue');req=r.prepare(fixture(text),'t.0',p,vars(d))
-  self.assertEqual(req[0]['deleteContentRange']['range']['startIndex'],4)
-  self.assertEqual(req[0]['deleteContentRange']['range']['endIndex'],7)
+  self.assertEqual(req[1]['deleteContentRange']['range']['startIndex'],4)
+  self.assertEqual(req[1]['deleteContentRange']['range']['endIndex'],7)
+ def test_replacement_old_before_new(self):
+  req=r.prepare(fixture('red balloon\n'),'t.0',plan('red balloon\n',0,3,'blue'),vars(d))
+  self.assertEqual(req[0],{'insertText':{'location':{'tabId':'t.0','index':4},'text':'blue'}})
+  self.assertEqual(req[1],{'deleteContentRange':{'range':{'tabId':'t.0','startIndex':1,'endIndex':4}}})
  def test_stale(self):
   with self.assertRaisesRegex(ValueError,'differs'):r.prepare(fixture('human\n'),'t.0',plan('old\n',0,3,'new'),vars(d))
  def test_existing_suggestion(self):
@@ -41,7 +45,7 @@ class DispatchTests(unittest.TestCase):
   import tempfile,types,contextlib,io,json
   from unittest.mock import Mock
   text='red\n';p=plan(text,0,3,'blue');doc=fixture(text)
-  saved=fixture('bluered\n');saved['tabs'][0]['documentTab']['body']['content'][0]['paragraph']['elements']=[{'startIndex':1,'endIndex':5,'textRun':{'content':'blue','suggestedInsertionIds':['s1']}},{'startIndex':5,'endIndex':8,'textRun':{'content':'red','suggestedDeletionIds':['s1']}},{'startIndex':8,'endIndex':9,'textRun':{'content':'\n'}}]
+  saved=fixture('redblue\n');saved['tabs'][0]['documentTab']['body']['content'][0]['paragraph']['elements']=[{'startIndex':1,'endIndex':4,'textRun':{'content':'red','suggestedDeletionIds':['s1']}},{'startIndex':4,'endIndex':8,'textRun':{'content':'blue','suggestedInsertionIds':['s1']}},{'startIndex':8,'endIndex':9,'textRun':{'content':'\n'}}]
   post=Mock(side_effect=RuntimeError('network uncertain')) if fail else Mock(return_value={'suggestionResponses':[{'createdSuggestionIds':['s1']}],'commentUpdateState':'ALL_SAVED'})
   api=dict(vars(d),access_token=lambda:'synthetic',get_document=Mock(side_effect=[doc,saved]),api_json=post)
   with tempfile.TemporaryDirectory() as directory:
