@@ -32,26 +32,61 @@ def validate(plan):
         raise ValueError('Plan edits do not produce its target')
 
 
+def has_suggestion(node):
+    if isinstance(node, dict):
+        return any((key.startswith('suggested') and bool(value)) or has_suggestion(value) for key, value in node.items())
+    return isinstance(node, list) and any(has_suggestion(value) for value in node)
+
+
+def review_regions(document):
+    """Protect whole paragraphs carrying pending text or formatting suggestions."""
+    regions = {}
+    def clean(node):
+        if isinstance(node, dict):
+            return {k: clean(v) for k,v in node.items() if k not in ('startIndex','endIndex')}
+        return [clean(v) for v in node] if isinstance(node,list) else node
+    def visit(node, found):
+        if isinstance(node,dict):
+            if 'paragraph' in node and has_suggestion(node['paragraph']):
+                elements=node['paragraph'].get('elements',[])
+                start=node.get('startIndex', min((e['startIndex'] for e in elements if 'startIndex' in e),default=None))
+                end=node.get('endIndex', max((e['endIndex'] for e in elements if 'endIndex' in e),default=None))
+                if start is None or end is None:
+                    raise ValueError('Pending suggestion has no bounded paragraph range')
+                found.append({'start':start,'end':end,'content':clean(node['paragraph'])})
+                return
+            for value in node.values():visit(value,found)
+        elif isinstance(node,list):
+            for value in node:visit(value,found)
+    def tabs(items):
+        for tab in items:
+            yield tab
+            yield from tabs(tab.get('childTabs',[]))
+    for tab in tabs(document.get('tabs',[])):
+        native=tab.get('documentTab',{})
+        if any(has_suggestion(v) or (k.startswith('suggested') and v) for k,v in native.items() if k not in ('body','headers','footers','footnotes','inlineObjects','positionedObjects')):
+            raise ValueError('Unbounded document-level suggestion requires reconciliation')
+        found=[];visit(native.get('body',{}),found)
+        regions[tab['tabProperties']['tabId']]=found
+    return regions
+
+
+def verify_existing_regions(before, after):
+    # Indices may shift as new text is inserted; existing paragraph text, styles and suggestion IDs must remain identical.
+    for tab_id, regions in before.items():
+        remaining=[r['content'] for r in after.get(tab_id,[])]
+        for region in regions:
+            if region['content'] not in remaining:
+                raise ValueError('Existing suggested paragraph changed; inspect before retrying')
+            remaining.remove(region['content'])
+
+
 def prepare(document, tab_id, plan, api):
     validate(plan)
     tab = next((x for x in api['document_tabs'](document) if x['id']==tab_id),None)
     if tab is None or tab['text'] != plan['source']:
         raise ValueError('Live tab differs from baseline; capture current text and review a fresh plan')
-    # Existing pending suggestions require reconciliation, not wholesale withdrawal or blind layering.
-    def pending(node):
-        if isinstance(node,dict):
-            if node.get('suggestedInsertionIds') or node.get('suggestedDeletionIds'):
-                return True
-            return any(pending(v) for v in node.values())
-        return isinstance(node,list) and any(pending(x) for x in node)
-    # Limit inspection to the selected tab; do not change pending work elsewhere.
-    def raw_tabs(tabs):
-        for x in tabs:
-            yield x
-            yield from raw_tabs(x.get('childTabs',[]))
-    native = next(x for x in raw_tabs(document.get('tabs',[])) if x['tabProperties']['tabId']==tab_id)
-    if pending(native):
-        raise ValueError('Selected tab has pending text suggestions; reconcile them before applying a revision plan')
+    protected=review_regions(document).get(tab_id,[])
     requests=[]
     for op in reversed(plan['edits']):
         start,end=op['start'],op['end'];spans=tab['spans']
@@ -62,6 +97,8 @@ def prepare(document, tab_id, plan, api):
         if start==end and start and spans[start-1][1]!=spans[start][0]:
             raise ValueError('Insertion touches a native object boundary; select another anchor')
         first=spans[start][0];last=spans[end-1][1] if end>start else first
+        if any(first <= region['end'] and last >= region['start'] for region in protected):
+            raise ValueError('Edit touches a paragraph with pending suggestions; resolve overlap explicitly or choose another paragraph')
         # Insert after the preimage before suggesting its deletion, keeping old wording first in native review order.
         if op['new']:
             requests.append({'insertText':{'location':{'tabId':tab_id,'index':last},'text':op['new']}})
@@ -92,7 +129,8 @@ def command(args,api):
     probe=subprocess.run(['git','-C',str(parent),'rev-parse','--is-inside-work-tree'],capture_output=True,text=True)
     if probe.returncode==0:
         raise ValueError('Recovery record must be outside Git worktrees')
-    record={'state':'prepared','document_id':args.document_id,'tab_id':args.tab_id,'preview':fp,'plan':plan,'revision':document['revisionId']}
+    prior_regions=review_regions(document)
+    record={'existing_suggested_paragraphs':prior_regions,'state':'prepared','document_id':args.document_id,'tab_id':args.tab_id,'preview':fp,'plan':plan,'revision':document['revisionId']}
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,'w') as out:
         json.dump(record,out);out.flush();os.fsync(out.fileno())
@@ -118,6 +156,7 @@ def command(args,api):
         after=dict(before);after[args.tab_id]=plan['target']
         if api['suggestion_projection'](saved,ids,False)!=before or api['suggestion_projection'](saved,ids,True)!=after:
             raise ValueError('Acceptance/rejection readback differs')
+        verify_existing_regions(prior_regions, review_regions(saved))
         record['state']='verified';record['suggestion_ids']=sorted(ids);save()
         print('Verified text endpoints. Inspect native review presentation; no existing suggestion was accepted or rejected.')
     except Exception as exc:

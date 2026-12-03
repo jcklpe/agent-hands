@@ -40,6 +40,34 @@ class PlanTests(unittest.TestCase):
   p=plan('old\n',0,3,'new');p['edits'][0]['old']='lie'
   with self.assertRaises(ValueError):r.validate(p)
 
+class OngoingReviewTests(unittest.TestCase):
+ def document(self):
+  doc=fixture('Old proposal.\n')
+  content=doc['tabs'][0]['documentTab']['body']['content']
+  content[0]['paragraph']['elements'][0]['textRun']['suggestedDeletionIds']=['existing']
+  content.append({'paragraph':{'elements':[{'startIndex':15,'endIndex':33,'textRun':{'content':'A clean sentence.\n'}}]}})
+  return doc
+ def test_unrelated_paragraph_allowed(self):
+  doc=self.document();text=d.document_tabs(doc)[0]['text'];start=text.index('clean')
+  self.assertEqual(len(r.prepare(doc,'t.0',plan(text,start,start+5,'clear'),vars(d))),2)
+ def test_boundary_refused(self):
+  doc=self.document();text=d.document_tabs(doc)[0]['text']
+  with self.assertRaisesRegex(ValueError,'pending'):r.prepare(doc,'t.0',plan(text,14,14,'New '),vars(d))
+ def test_formatting_suggestion_protected(self):
+  doc=fixture('Old proposal.\n');paragraph=doc['tabs'][0]['documentTab']['body']['content'][0]['paragraph']
+  paragraph['suggestedParagraphStyleChanges']={'style-id':{'paragraphStyle':{'alignment':'CENTER'}}}
+  with self.assertRaisesRegex(ValueError,'pending'):r.prepare(doc,'t.0',plan('Old proposal.\n',0,3,'New'),vars(d))
+ def test_shifted_indices_preserved(self):
+  import copy
+  before=r.review_regions(self.document());after=copy.deepcopy(before)
+  after['t.0'][0]['start']+=10;after['t.0'][0]['end']+=10
+  r.verify_existing_regions(before,after)
+ def test_changed_existing_proposal_refused(self):
+  import copy
+  before=r.review_regions(self.document());after=copy.deepcopy(before)
+  after['t.0'][0]['content']['elements'][0]['textRun']['suggestedDeletionIds']=['replacement']
+  with self.assertRaisesRegex(ValueError,'Existing suggested'):r.verify_existing_regions(before,after)
+
 class DispatchTests(unittest.TestCase):
  def run_command(self,execute=False,fail=False):
   import tempfile,types,contextlib,io,json
