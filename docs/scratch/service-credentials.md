@@ -21,7 +21,7 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 | Layer | Selected | Notes |
 | --- | --- | --- |
 | Lookup | One small Agent Hands function that provider scripts call by name, such as `canvas` / `api_token`, in place of reading `.env` files | Non-secret settings (account aliases, base URLs, defaults) stay in local config. |
-| Primary store | Infisical | Each machine logs in once through the browser. Keys are read from one shared project that the user can edit on the web. |
+| Primary store | Infisical | Each machine logs in once through the browser with the user's own account (`infisical login`); there are no per-machine identities. Keys are read from one shared project that the user can edit on the web. |
 | Backup store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and the Secret Service on Linux (GNOME Keyring or KWallet). A headless Linux machine with no Secret Service needs a chosen fallback. |
 | Setup | One guided setup command per provider | Browser login where the provider supports it; otherwise a hidden prompt. It writes to Infisical, or to `keyring` when Infisical is not configured. |
 

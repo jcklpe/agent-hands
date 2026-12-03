@@ -13,7 +13,6 @@ The design is settled. Before coding, the open questions below need answers. Pro
 
 ## Open questions before coding
 - [ ] Choose the fallback for a Linux machine with no Secret Service running: an encrypted file, Infisical only, or a clear refusal.
-- [ ] Decide how a machine reaches Infisical: a user login through `infisical login` in the browser, or a machine identity per computer. Machine identities count against the 5-identity Free limit and need their own bootstrap secret stored in `keyring`.
 - [ ] Decide which native prompt each OS uses for hidden key entry, and confirm that each one keeps the typed value out of agent-visible output.
 
 ## Coding handoff — when implementation is requested
@@ -41,3 +40,4 @@ The design is settled. Before coding, the open questions below need answers. Pro
 ## Done
 - [x] 2026-10-31: selected Bitwarden Secrets Manager Free with `bws` for runtime service credentials, with native setup and no human terminal use.
 - [x] 2026-12-03: replaced that selection. `bws` and the Secrets Manager server are not open source, which the user set as a firm requirement, and the real need is setup across macOS, Linux and Windows plus easy setup for other people. Compared Bitwarden Password Manager `bw`, 1Password, SOPS with age, and Infisical; the user selected Infisical as the primary store with `keyring` as the backup, and Google refresh tokens synced through Infisical with access tokens kept on each machine. Website logins during browser automation stay with the agent's own browser profile and human handoff.
+- [x] 2026-12-03: each machine reaches Infisical by the user's own `infisical login` in the browser, one account for all machines. No machine identities.
