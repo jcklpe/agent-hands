@@ -1,0 +1,39 @@
+/* APA 7 student paper. Semantic roles are assigned explicitly in the manuscript or rendering markup. */
+@page {
+  size: letter;
+  margin: 1in;
+  @top-right { content: counter(page); font: 12pt "Times New Roman", serif; vertical-align: middle; }
+}
+body { margin: 0; font-family: "Times New Roman", serif; font-size: 12pt; line-height: 2; color: #000; text-align: left; }
+p { margin: 0; text-indent: 0.5in; orphans: 2; widows: 2; }
+h1, h2, h3, h4, h5, h6 { margin: 0; font-size: 12pt; line-height: 2; font-weight: bold; break-after: avoid; }
+a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+img { max-width: 100%; height: auto; }
+.title-page { padding-top: 0.75in; break-after: page; }
+.document-title { text-align: center; text-indent: 0; font-weight: bold; margin: 0; }
+.title-page-title { text-align: center; text-indent: 0; font-weight: bold; margin: 0 0 24pt; }
+.document-byline, .document-affiliation, .document-course, .document-instructor, .document-date { text-align: center; text-indent: 0; margin: 0; }
+.heading-level-1, .section-label { text-align: center; text-indent: 0; font-weight: bold; }
+.heading-level-2 { text-align: left; font-weight: bold; }
+.heading-level-3 { text-align: left; font-weight: bold; font-style: italic; }
+.heading-level-4 { font-weight: bold; }
+.heading-level-5 { font-weight: bold; font-style: italic; }
+.abstract, .references, .endnotes, .appendix { break-before: page; }
+.abstract-text, .keywords { text-indent: 0; }
+.reference-entry { padding-left: 0.5in; text-indent: -0.5in; }
+.block-quotation { margin: 0 0 0 0.5in; text-indent: 0; }
+.quotation-paragraph { text-indent: 0; }
+.quotation-continuation { text-indent: 0.5in; }
+.figure, .table-figure { margin: 0; break-inside: avoid; }
+.figure-page, .table-page { break-before: page; break-after: page; }
+.figure-number, .table-number { text-indent: 0; font-weight: bold; break-after: avoid; }
+.figure-title, .table-title { text-indent: 0; font-style: italic; break-after: avoid; }
+.figure-image { display: block; max-width: 100%; max-height: 5.5in; width: auto; height: auto; margin: 0 auto; }
+.figure-panel-image { display: block; max-width: 100%; max-height: 2.5in; width: auto; height: auto; margin: 0 auto; }
+.figure-note, .table-note { text-indent: 0; font-size: 12pt; line-height: 2; }
+.apa-table { border-collapse: collapse; width: 100%; border-top: 1px solid #000; border-bottom: 1px solid #000; }
+.table-header { border-bottom: 1px solid #000; }
+.table-cell { padding: 0 0.1in; vertical-align: top; text-align: left; font-weight: normal; }
+.footnote { font-size: 10pt; line-height: 1; text-indent: 0; }
+.endnote { font-size: 12pt; line-height: 2; text-indent: 0.5in; }
+.footnote-back { display: none; }

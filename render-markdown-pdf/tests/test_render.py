@@ -30,6 +30,42 @@ class RenderChecks(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), b"previous output")
         self.assertEqual(list(self.root.glob(".markdown-pdf-*")), [])
 
+    def test_academic_body_emphasis_does_not_apply_note_style(self):
+        self.render()
+        from weasyprint import HTML, CSS
+
+        document = HTML(string='<p id="body">Ordinary prose with an <em>italic title</em>.</p><p id="note" class="figure-note"><em>Note.</em> Figure credit.</p>').render(stylesheets=[CSS(filename=str(SKILL / "assets/themes/academic.css"))])
+        sizes = {}
+        for page in document.pages:
+            for box in page._page_box.descendants():
+                if box.element is not None and box.element.get("id") in {"body", "note"}:
+                    sizes[box.element.get("id")] = box.style["font_size"]
+        self.assertAlmostEqual(sizes["body"], 16)
+        self.assertAlmostEqual(sizes["note"], 40 / 3)
+
+    def test_apa_semantic_roles_and_page_geometry(self):
+        self.render()
+        from weasyprint import HTML, CSS
+
+        theme = SKILL / "assets/themes/apa.css"
+        css = theme.read_text()
+        for forbidden in (":has(", ":first-child", ":nth-child", "@import"):
+            self.assertNotIn(forbidden, css)
+        document = HTML(string='<p id="body">Body with <em>emphasis</em>.</p><p id="note" class="figure-note">A note without emphasis.</p><p id="ref" class="reference-entry">Reference.</p><h2 id="heading" class="heading-level-2">Heading</h2>').render(stylesheets=[CSS(filename=str(theme))])
+        page = document.pages[0]._page_box
+        self.assertEqual((document.pages[0].width, document.pages[0].height), (816, 1056))
+        self.assertEqual((page.margin_top, page.margin_right, page.margin_bottom, page.margin_left), (96, 96, 96, 96))
+        blocks = {box.element.get("id"): box for box in page.descendants() if box.element is not None and box.element.get("id") and type(box).__name__ == "BlockBox"}
+        for name in ("body", "note", "ref"):
+            self.assertEqual(blocks[name].style["font_size"], 16)
+            self.assertEqual(blocks[name].style["line_height"], ("NUMBER", 2))
+            self.assertEqual(blocks[name].margin_bottom, 0)
+        self.assertEqual(blocks["body"].style["text_indent"].value, 48)
+        self.assertEqual(blocks["note"].style["text_indent"].value, 0)
+        self.assertEqual(blocks["ref"].style["text_indent"].value, -48)
+        self.assertEqual(blocks["ref"].padding_left, 48)
+        self.assertEqual(blocks["heading"].style["text_align_all"], "left")
+
     def test_frontmatter_and_incomplete_block(self):
         self.assertEqual(renderer.strip_frontmatter("\ufeff---\r\nprivate: omitted\r\n...\r\n# Body\r\n"), "# Body\r\n")
         self.output.write_bytes(b"previous output")

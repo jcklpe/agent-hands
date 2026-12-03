@@ -134,11 +134,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="Markdown source; leading YAML frontmatter is omitted")
     parser.add_argument("--output", required=True, type=Path, help="PDF destination in an existing directory")
-    parser.add_argument("--theme", required=True, help="plain, resume, compact, or a CSS file path")
+    parser.add_argument("--theme", required=True, help="plain, resume, compact, apa, academic, or a CSS file path")
     parser.add_argument("--asset-dir", action="append", default=[], type=Path, help="Allow local images/styles/fonts only beneath this directory (repeatable)")
     parser.add_argument("--force", action="store_true", help="Replace an existing PDF only after successful rendering")
     args = parser.parse_args()
-    theme = THEMES / (args.theme + ".css") if args.theme in {"plain", "resume", "compact"} else Path(args.theme)
+    theme = THEMES / (args.theme + ".css") if args.theme in {"plain", "resume", "compact", "apa", "academic"} else Path(args.theme)
     try:
         output = render(args.input, args.output, theme, args.asset_dir, args.force)
     except (Exception, KeyboardInterrupt) as error:
