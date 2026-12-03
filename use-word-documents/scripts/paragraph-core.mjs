@@ -16,7 +16,7 @@ export function validateResolutionTargets(snapshot,spec){
   const text=node=>typeof node==='string'?node:Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?Object.entries(node).filter(([k])=>!k.startsWith('@_')).map(([k,v])=>(k==='t'||k==='#text')?text(v):typeof v==='object'?text(v):'').join(''):'';
   for(const target of spec.resolveComments||[]){const matches=comments.filter(c=>c['@_id']===target.id&&c['@_author']===target.authorName&&normalized(text(c)).trim()===normalized(target.content).trim());if(matches.length!==1||snapshot.commentStates[target.id])fail('stale_comment','The saved comment differs or is already resolved.');}
 }
-export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false) {
+export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false, includeTrackedText=false) {
   let size=0;
   const entries=unzipSync(new Uint8Array(bytes),{filter:e=>{size+=e.originalSize;if(size>64000000||e.originalSize<0)fail('oversized_document','DOCX exceeds the readback bound.');return true;}});
   const parse=file=>{const xml=strFromU8(entries[file]);if(/<!DOCTYPE|<!ENTITY/.test(xml)||XMLValidator.validate(xml)!==true)fail('invalid_document','Invalid XML.');return new XMLParser({preserveOrder:true,removeNSPrefix:true,ignoreAttributes:false,trimValues:false,parseTagValue:false}).parse(xml);};
@@ -84,28 +84,106 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
     const digest=path&&entries[path]?createHash('sha256').update(entries[path]).digest('hex'):undefined;
     return {...picture,path,digest};
   });
-  return {unsafeBody,all,direct,anchors,links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates,...(includeLinkPositions||includeMeeting?{linkPositions}:{}),...(includeMeeting?{meetingParagraphs}:{}),...(includePictures?{pictures:pictureEvidence}:{})};
+  const tracked=includeTrackedText?trackedSnapshot(body,entries['word/settings.xml']?parse('word/settings.xml'):[]):undefined;
+  return {unsafeBody,all,direct,anchors,...(tracked?{tracked}:{}),links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates,...(includeLinkPositions||includeMeeting?{linkPositions}:{}),...(includeMeeting?{meetingParagraphs}:{}),...(includePictures?{pictures:pictureEvidence}:{})};
 }
+const revisionKinds=new Set(['ins','del','moveFrom','moveTo','moveFromRangeStart','moveFromRangeEnd','moveToRangeStart','moveToRangeEnd','pPrChange','rPrChange','sectPrChange','tblPrChange','tblGridChange','trPrChange','tcPrChange','numberingChange','cellIns','cellDel','cellMerge']);
+function trackedSnapshot(body,settings) {
+  const tracking=settings.find(x=>x.settings)?.settings.find(x=>x.trackRevisions);
+  const enabled=Boolean(tracking)&&!['0','false','off'].includes(tracking?.[':@']?.['@_val']);
+  const all=[],direct=[];
+  const project=(nodes,original)=>nodes.map(node=>{
+    if(original?(node.ins||node.moveTo):(node.del||node.moveFrom))return '';
+    if(node.t||node.delText)return (node.t??node.delText).map(x=>x['#text']??'').join('');
+    if(node.tab)return '\t';
+    if(node.br)return node[':@']?.['@_type']==='page'?'':'\n';
+    return Object.entries(node).filter(([,value])=>Array.isArray(value)).map(([,value])=>project(value,original)).join('');
+  }).join('');
+  const revisions=(nodes,found=[])=>{
+    for(const n of nodes)for(const [kind,children] of Object.entries(n)){
+      if(!Array.isArray(children))continue;
+      if(revisionKinds.has(kind))found.push({
+        kind,author:n[':@']?.['@_author'],date:n[':@']?.['@_date'],
+        text:normalized(project(children,kind==='del'||kind==='moveFrom')),
+        ...(!['ins','del'].includes(kind)?{details:children}:{}),
+      });
+      revisions(children,found);
+    }
+    return found;
+  };
+  function walk(nodes,top=false){
+    for(const n of nodes){
+      if(n.p){
+        const row={index:all.length,current:normalized(project(n.p,false)),original:normalized(project(n.p,true)),revisions:revisions(n.p)};
+        all.push(row);if(top)direct.push(row);
+      }
+      for(const value of Object.values(n))if(Array.isArray(value))walk(value);
+    }
+  }
+  walk(body,true);
+  return {enabled,all,direct,revisionCount:revisions(body).length};
+}
+
+export function validateTrackedTargets(snapshot,spec,mode) {
+  if(spec.trackChanges===undefined)return;
+  const tracked=snapshot.tracked;
+  if(tracked?.enabled!==spec.trackChanges)fail('saved_tracking_mode_mismatch','The saved Track Changes setting differs from the requested mode.');
+  if(tracked.revisionCount!==tracked.all.reduce((sum,row)=>sum+row.revisions.length,0))fail('unsupported_revision_structure','Revisions outside ordinary paragraphs are unsupported.');
+  for(const edit of spec.paragraphs) {
+    const row=tracked[mode][edit.index];
+    if(!row||row.current!==normalized(edit.before)||row.revisions.length)fail('tracked_target_changed','Select a matching paragraph without pending revisions.');
+  }
+}
+
+function trackedIssues(before,after,spec,mode){
+  if(before.tracked?.enabled!==spec.trackChanges||after.tracked?.enabled!==spec.trackChanges)return ['saved tracking setting differs'];
+  const prior=before.tracked.all,current=after.tracked.all;
+  if(prior.length!==current.length)return ['tracked paragraph count differs'];
+  const targets=new Map(spec.paragraphs.map(edit=>[before.tracked[mode][edit.index].index,edit]));
+  let added=0;
+  for(const [index,row] of prior.entries()){
+    const next=current[index],edit=targets.get(index);
+    if(!edit){
+      if(JSON.stringify(row)!==JSON.stringify(next))return ['untouched paragraph review evidence differs'];
+      continue;
+    }
+    const expected=normalized(edit.after);
+    const revisionMatches=spec.trackChanges
+      ? next.original===row.current&&next.revisions.length&&next.revisions.every(r=>['ins','del'].includes(r.kind)&&r.author&&r.date)
+      : next.original===expected&&!next.revisions.length;
+    if(row.revisions.length||next.current!==expected||!revisionMatches)
+      return ['tracked replacement evidence differs at paragraph '+index];
+    added+=next.revisions.length;
+  }
+  return after.tracked.revisionCount===before.tracked.revisionCount+added?[]:['unexpected revisions outside target paragraphs'];
+}
+
 export function validatePictureTargets(snapshot,spec,mode) {
   for(const {index,inlinePicture} of spec.paragraphs.filter(edit=>edit.inlinePicture)){
     const found=snapshot.pictures.filter(picture=>picture.position[mode]===index);
     if(found.length!==1||found[0].alt!==inlinePicture.beforeAlt||!found[0].digest)fail('stale_picture','The saved inline picture differs from the selected image.');
   }
 }
-export function paragraphMode(snapshot,live) {
-  for(const mode of ['direct','all'])if(JSON.stringify(snapshot[mode])===JSON.stringify(live.map(normalized)))return mode;
+export function paragraphMode(snapshot,live,trackChanges=false) {
+  for(const mode of ['direct','all']){
+    const saved=trackChanges?snapshot.tracked[mode].map(row=>row.current):snapshot[mode];
+    if(JSON.stringify(saved)===JSON.stringify(live.map(normalized)))return mode;
+  }
   fail('cloud_baseline_mismatch','Word and the downloaded document have different paragraph sequences.');
 }
 export function verifyParagraphs(before,after,spec,mode) {
   if(spec.meeting)return verifyMeeting(before,after,spec.meeting,mode);
-  let expected=[...before[mode]];
+  let expected=spec.trackChanges!==undefined?before.tracked[mode].map(row=>row.current):[...before[mode]];
   for(const x of spec.paragraphs)if(x.after!==undefined)expected[x.index]=normalized(x.after);
   expected.push(...spec.append.map(x=>normalized(x.text)));
   if(spec.replaceBody)expected=spec.replaceBody.map(x=>normalized(x.text));
   const expectedReview=structuredClone(before.review);expectedReview.insertions=expectedReview.insertions.filter(x=>!(spec.acceptInsertions||[]).some(t=>t.id===x['@_id']));
-  const issues=[];
-  if(JSON.stringify(spec.replaceBody?expected.filter(x=>x.trim()):expected)!==JSON.stringify(spec.replaceBody?after[mode].filter(x=>x.trim()):after[mode]))issues.push('paragraph text differs');
-  if(!sameReviewEvidence(expectedReview,after.review))issues.push('comment or tracked insertion changed');
+  const issues=spec.trackChanges!==undefined?trackedIssues(before,after,spec,mode):[];
+  if(JSON.stringify(spec.replaceBody?expected.filter(x=>x.trim()):expected)!==JSON.stringify(spec.replaceBody?after[mode].filter(x=>x.trim()):spec.trackChanges!==undefined?after.tracked[mode].map(row=>row.current):after[mode]))issues.push('paragraph text differs');
+  const commentsPreserved=spec.trackChanges!==undefined
+    ? sameReviewEvidence({...expectedReview,insertions:[]},{...after.review,insertions:[]})
+    : sameReviewEvidence(expectedReview,after.review);
+  if(!commentsPreserved)issues.push('comment or tracked insertion changed');
   const expectedComments={...before.commentStates};for(const c of spec.resolveComments||[])expectedComments[c.id]=true;
   if(JSON.stringify(expectedComments)!==JSON.stringify(after.commentStates||{}))issues.push('comment resolution differs');
   if(JSON.stringify(before.anchors)!==JSON.stringify(after.anchors))issues.push('comment anchors changed');
@@ -134,7 +212,7 @@ export function verifyParagraphs(before,after,spec,mode) {
     positions.splice(matches[0],1);
   }
   if(JSON.stringify(links)!==JSON.stringify(remainingLinks))issues.push('hyperlink text or destination differs');
-  return {status:issues.length?'saved_paragraphs_unverified':'saved_paragraphs_verified',issues,commentsPreserved:sameReviewEvidence(expectedReview,after.review),resolvedComments:issues.length?undefined:(spec.resolveComments||[]).length,visualAcceptanceRequired:true,replayAllowed:false};
+  return {status:issues.length?'saved_paragraphs_unverified':'saved_paragraphs_verified',issues,commentsPreserved,resolvedComments:issues.length?undefined:(spec.resolveComments||[]).length,visualAcceptanceRequired:true,replayAllowed:false};
 }
 
 function verifyMeeting(before,after,spec,mode) {

@@ -34,6 +34,12 @@
         const text = paragraphs.items.map(p => p.text);
         if (text.join('').length > cfg.maxText) refuse('document_too_large');
         if (job.action === 'read') return {status: 'read_ok', paragraphs: text};
+        if (job.action === 'read-reviewed') {
+          if (!Office.context.requirements.isSetSupported('WordApi','1.4')) refuse('word_api_1_4_required');
+          const reviewed=await globalThis.AgentHandsParagraphs.currentText(context,paragraphs);
+          if (reviewed.join('').length > cfg.maxText) refuse('document_too_large');
+          return {status:'read_ok',paragraphs:reviewed};
+        }
         if (Office.context.document.mode !== Office.DocumentMode.ReadWrite) refuse('read_only');
         if (['paragraphs-inspect','paragraphs-apply'].includes(job.action)) {
           if (!Office.context.requirements.isSetSupported('WordApi','1.6')) refuse('word_api_1_6_required');

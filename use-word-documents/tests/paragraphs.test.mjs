@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import '../addin/paragraphs.js';
-import {verifyParagraphs} from '../scripts/paragraph-core.mjs';
+import {zipSync,strToU8} from 'fflate';
+import {paragraphMode,paragraphSnapshot,validateTrackedTargets,verifyParagraphs} from '../scripts/paragraph-core.mjs';
 const {validate,run}=globalThis.AgentHandsParagraphs;
 const spec={paragraphs:[{index:0,before:'Original answer',after:'Updated answer'}],links:[],append:[]};
 test('bounded paragraph input rejects duplicate targets, executable fields and unsafe links',()=>{for(const s of [{...spec,script:'execute'},{...spec,paragraphs:[...spec.paragraphs,...spec.paragraphs]},{...spec,links:[{before:'https://example.test/a',after:'https://different.test/a'}]}])assert.throws(()=>validate(s));});
@@ -66,4 +67,58 @@ test('whole-body replacement refuses review evidence and escapes literal text',a
  const ctx={document:{body,changeTrackingMode:'Off',load(){},save(){}},async sync(){}};const spec={paragraphs:[],links:[],append:[],replaceBody:[{text:'A < B & C',format:{style:'Normal',size:11}}]};
  assert.equal((await run(ctx,{action:'paragraphs-apply',before:['Old'],spec},{},async()=>{})).status,'refused_before_mutation');assert.equal(html,undefined);
  body.getComments=()=>({items:[],load(){}});assert.equal((await run(ctx,{action:'paragraphs-apply',before:['Old'],spec},{},async()=>{})).status,'paragraphs_save_returned');assert.ok(html.includes('A &lt; B &amp; C'));assert.ok(!html.includes('A < B'));
+});
+
+test('tracked replacement uses Word’s current view and keeps tracking enabled', async()=>{
+  const trackedSpec={...spec,trackChanges:true};
+  let replaced,saved=false;
+  const collection=items=>({items,load(){}});
+  const range={text:'Original',load(){},insertText(text,location){replaced={text,location};}};
+  const p={
+    text:'Original answer with markup',
+    getReviewedText(version){assert.equal(version,'Current');return {value:'Original answer'};},
+    getComments:()=>collection([]),
+    getRange:()=>({getTrackedChanges:()=>collection([]),search:()=>collection([range])}),
+  };
+  const ctx={document:{body:{paragraphs:collection([p])},changeTrackingMode:'TrackAll',load(){},save(){saved=true;}},async sync(){}};
+  const job={action:'paragraphs-apply',spec:trackedSpec,before:['Original answer'],trackingMode:'TrackAll'};
+  assert.equal((await run(ctx,job,{},async()=>{})).status,'paragraphs_save_returned');
+  assert.deepEqual(replaced,{text:'Updated',location:'Replace'});
+  assert.equal(ctx.document.changeTrackingMode,'TrackAll');
+  assert.equal(saved,true);
+  saved=false;
+  assert.equal((await run(ctx,job,{},async()=>{ctx.document.changeTrackingMode='TrackMineOnly';})).code,'tracking_mode_changed');
+  assert.equal(saved,false);
+  ctx.document.changeTrackingMode='TrackAll';
+  p.getRange=()=>({getTrackedChanges:()=>collection([{}])});
+  assert.equal((await run(ctx,job,{},async()=>{})).code,'revision_in_changed_paragraph');
+  assert.equal(saved,false);
+});
+
+
+test('tracked DOCX readback proves the new edit and preserves another author’s insertion and deletion',()=>{
+  const runText=text=>'<w:r><w:t>'+text+'</w:t></w:r>';
+  const wrap=(tag,id,author,content)=>`<w:${tag} w:id="${id}" w:author="${author}" w:date="2026-01-01T00:00:00Z">${content}</w:${tag}>`;
+  const deleted=text=>'<w:r><w:delText>'+text+'</w:delText></w:r>';
+  const prior=wrap('del',1,'Reviewer',deleted('Old'))+wrap('ins',2,'Reviewer',runText('New'))+runText(' note');
+  const snapshot=(first,second,tracking=true)=>paragraphSnapshot(zipSync({
+    'word/document.xml':strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>'+first+'</w:p><w:p>'+second+'</w:p></w:body></w:document>'),
+    'word/settings.xml':strToU8('<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:trackRevisions w:val="'+(tracking?'1':'0')+'"/></w:settings>'),
+  }),false,false,false,true);
+  const trackedSpec=validate({...spec,trackChanges:true});
+  const before=snapshot(runText('Original answer'),prior);
+  assert.equal(paragraphMode(before,['Original answer','New note'],true),'direct');
+  validateTrackedTargets(before,trackedSpec,'direct');
+  assert.throws(()=>validateTrackedTargets(before,{...trackedSpec,paragraphs:[{index:1,before:'New note',after:'Other'}]},'direct'),/without pending revisions/);
+  const revised=wrap('del',3,'Editor',deleted('Original'))+wrap('ins',4,'Editor',runText('Updated'))+runText(' answer');
+  assert.equal(verifyParagraphs(before,snapshot(revised,prior),trackedSpec,'direct').status,'saved_paragraphs_verified');
+  for(const result of [snapshot(runText('Updated answer'),prior),snapshot(revised,runText('New note')),snapshot(revised,prior,false)]){
+    assert.equal(verifyParagraphs(before,result,trackedSpec,'direct').status,'saved_paragraphs_unverified');
+  }
+  const untracked={...trackedSpec,trackChanges:false};
+  const trackingOff=snapshot(runText('Original answer'),prior,false);
+  validateTrackedTargets(trackingOff,untracked,'direct');
+  assert.equal(verifyParagraphs(trackingOff,snapshot(runText('Updated answer'),prior,false),untracked,'direct').status,'saved_paragraphs_verified');
+  assert.equal(verifyParagraphs(trackingOff,snapshot(revised,prior,false),untracked,'direct').status,'saved_paragraphs_unverified');
+  assert.throws(()=>validate({...trackedSpec,append:[{text:'Another paragraph'}]}));
 });

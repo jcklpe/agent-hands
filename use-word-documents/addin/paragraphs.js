@@ -2,7 +2,7 @@
 globalThis.AgentHandsParagraphs = (() => {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   function validate(spec) {
-    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
+    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting','trackChanges'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
     if(spec.resolveComments!==undefined && (!Array.isArray(spec.resolveComments)||spec.resolveComments.length>30||new Set(spec.resolveComments.map(c=>c.id)).size!==spec.resolveComments.length||spec.resolveComments.some(c=>!c||Object.keys(c).some(k=>!['id','content','authorName'].includes(k))||['id','content','authorName'].some(k=>typeof c[k]!=='string'||!c[k]||c[k].length>12000))))fail('invalid_comment_resolution');
     if(spec.acceptInsertions!==undefined && (!Array.isArray(spec.acceptInsertions)||!spec.acceptInsertions.length||spec.acceptInsertions.length>20||spec.acceptInsertions.some(x=>!x||Object.keys(x).some(k=>!['id','author','date','text'].includes(k))||['id','author','date','text'].some(k=>typeof x[k]!=='string')||!x.id||!x.author||!Number.isFinite(Date.parse(x.date))||x.text.length>12000)||new Set(spec.acceptInsertions.map(x=>x.id)).size!==spec.acceptInsertions.length))fail('invalid_insertion_acceptance');
     if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
@@ -11,6 +11,10 @@ globalThis.AgentHandsParagraphs = (() => {
       if(spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments||spec.acceptInsertions||spec.replaceBody)fail('mixed_structural_edit');
       globalThis.AgentHandsMeeting.validate(spec.meeting);
     }
+    if(spec.trackChanges!==undefined && (typeof spec.trackChanges!=='boolean' || !spec.paragraphs.length ||
+      spec.links.length || spec.append.length || spec.resolveComments || spec.acceptInsertions || spec.replaceBody || spec.meeting ||
+      spec.paragraphs.some(p=>!p || typeof p.before!=='string' || typeof p.after!=='string' || p.before===p.after ||
+        !p.before.trim() || !p.after.trim() || /[\r\n\v\t]/.test(p.before+p.after) || p.format || p.inlineLink || p.inlinePicture)))fail('invalid_tracked_text_edit');
     const seen=new Set();
     const style=x=>{
       if (!x || Object.keys(x).some(k=>!['style','size','bold','spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'].includes(k)) || !['Normal','Title','Subtitle','Heading1','Heading2','Heading3','Caption'].includes(x.style)) fail('invalid_paragraph_style');
@@ -42,13 +46,20 @@ globalThis.AgentHandsParagraphs = (() => {
     return spec;
   }
   const normalize = x=>x.replace(/[\r\f\u0005]/g,'').replace(/\v/g,'\n').replace(/\u00a0/g,' ');
+  async function currentText(context,paragraphs) {
+    const results=paragraphs.items.map(p=>p.getReviewedText('Current'));
+    await context.sync();
+    return results.map(r=>r.value);
+  }
   async function run(context,job,Word,guard) {
     let dispatched=false;
     try {
       const spec=validate(job.spec), paragraphs=context.document.body.paragraphs;
       paragraphs.load('items/text');context.document.load('changeTrackingMode');await context.sync();
-      const before=paragraphs.items.map(p=>p.text);
-      if(context.document.changeTrackingMode!=='Off')fail('tracking_enabled');
+      const mode=context.document.changeTrackingMode;
+      if(spec.trackChanges ? !['TrackAll','TrackMineOnly'].includes(mode) : mode!=='Off')fail(spec.trackChanges?'tracking_required':'tracking_enabled');
+      if(job.trackingMode!==undefined&&job.trackingMode!==mode)fail('tracking_mode_changed');
+      const before=spec.trackChanges!==undefined?await currentText(context,paragraphs):paragraphs.items.map(p=>p.text);
       if(JSON.stringify(before.map(normalize))!==JSON.stringify(job.before.map(normalize)))fail('stale_preview');
       if(spec.meeting)return await globalThis.AgentHandsMeeting.run(context,job,guard,paragraphs,before);
       const accepted=[];
@@ -65,7 +76,7 @@ globalThis.AgentHandsParagraphs = (() => {
       const targets=[], replacements=[], inlineLinks=[], pictures=[];
       const findLinkText=(p,text)=>p.getRange('Content').search(text.replace(/\^/g,'^^'),{matchCase:true,matchWildcards:false,matchWholeWord:false,ignorePunct:false,ignoreSpace:false});
       for(const edit of spec.paragraphs) {
-        const p=paragraphs.items[edit.index];if(!p||normalize(p.text)!==normalize(edit.before))fail('stale_paragraph');
+        const p=paragraphs.items[edit.index];if(!p||normalize(before[edit.index])!==normalize(edit.before))fail('stale_paragraph');
         if(edit.inlinePicture) {
           const range=p.getRange('Content'), images=range.inlinePictures, comments=range.getComments(), changes=range.getTrackedChanges();
           images.load('items/altTextDescription,items/altTextTitle');
@@ -93,6 +104,7 @@ globalThis.AgentHandsParagraphs = (() => {
           const comments=p.getComments();comments.load('items/id');
           const changes=p.getRange('Content').getTrackedChanges();changes.load('items/type');
           await context.sync();if(changes.items.length)fail('revision_in_changed_paragraph');
+          if(spec.trackChanges!==undefined && comments.items.length)fail('tracked_edit_comment_overlap');
           if(comments.items.length && left+right<2)fail('comment_boundary_replacement_refused_'+edit.index);
           if(!find)fail('empty_search_unsupported');
           const searchText=find.replace(/\^/g,'^^').replace(/\n/g,'^l').replace(/\t/g,'^t');
@@ -114,6 +126,7 @@ globalThis.AgentHandsParagraphs = (() => {
             if(matches.items.length!==1||normalize(matches.items[0].text)!==normalize(find))fail('ambiguous_edit_'+edit.index+'_'+matches.items.length);
             replacements.push({range:matches.items[0],text:replacement});
           } else {
+            if(spec.trackChanges!==undefined)fail('tracked_search_too_long');
             if(comments.items.length)fail('comment_boundary_replacement_refused_'+edit.index);
             replacements.push({range:p.getRange('Content'),text:edit.after});
           }
@@ -125,8 +138,12 @@ globalThis.AgentHandsParagraphs = (() => {
         const ranges=context.document.body.getRange('Content').getHyperlinkRanges();ranges.load('items/hyperlink');await context.sync();
         for(const l of spec.links) {const matches=ranges.items.filter(r=>r.hyperlink===l.before);if(!matches.length)fail('link_not_found');for(const r of matches)links.push({range:r,address:l.after});}
       }
-      await guard();paragraphs.load('items/text');await context.sync();if(JSON.stringify(paragraphs.items.map(p=>normalize(p.text)))!==JSON.stringify(before.map(normalize)))fail('stale_preview');
-      if(job.action==='paragraphs-inspect')return {status:'paragraphs_ready',before};
+      await guard();
+      paragraphs.load('items/text');context.document.load('changeTrackingMode');await context.sync();
+      if(context.document.changeTrackingMode!==mode)fail('tracking_mode_changed');
+      const latest=spec.trackChanges!==undefined?await currentText(context,paragraphs):paragraphs.items.map(p=>p.text);
+      if(JSON.stringify(latest.map(normalize))!==JSON.stringify(before.map(normalize)))fail('stale_preview');
+      if(job.action==='paragraphs-inspect')return {status:'paragraphs_ready',before,trackingMode:mode};
       if(job.action!=='paragraphs-apply')fail('unsupported_operation');
       const format=(p,f)=>{if(!f)return;p.styleBuiltIn=f.style;p.font.name='Aptos';p.font.size=f.size??11;p.font.color='#000000';p.font.bold=f.bold??false;p.font.italic=false;for(const k of ['spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'])if(f[k]!==undefined)p[k]=f[k];};
       dispatched=true;
@@ -161,5 +178,5 @@ globalThis.AgentHandsParagraphs = (() => {
       return {status:'paragraphs_save_returned'};
     }catch(e){return {status:dispatched?'uncertain_after_dispatch':'refused_before_mutation',code:e.code||'office_error'};}
   }
-  return {validate,run};
+  return {validate,run,currentText};
 })();
