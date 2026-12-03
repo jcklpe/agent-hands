@@ -53,7 +53,10 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
           const val=(items,key)=>items.find(x=>x[key])?.[':@']?.['@_val'];
           const spacing=props.find(x=>x.spacing)?.[':@'];
           const list=props.find(x=>x.numPr)?.numPr;
-          meetingParagraphs.push({position:paragraph,style:val(props,'pStyle'),...(includeSpacing?{list,spacing}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
+          const plainRemoval=n.p.every(node=>node.pPr||node.r?.every(run=>run.rPr||run.t)||Object.keys(node).every(k=>k===':@')) &&
+            ['pPrChange','rPrChange','sectPr'].every(kind=>!descendants(n.p,kind).length);
+          const directFont=descendants(n.p,'rFonts').length>0;
+          meetingParagraphs.push({position:paragraph,plainRemoval,directFont,style:val(props,'pStyle'),...(includeSpacing?{list,spacing}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
         }
       }
       for(const [k,v] of Object.entries(n)){
@@ -173,15 +176,54 @@ export function paragraphMode(snapshot,live,trackChanges=false) {
   }
   fail('cloud_baseline_mismatch','Word and the downloaded document have different paragraph sequences.');
 }
+export function validateListTargets(snapshot,spec,mode) {
+  if(!spec.bulletLists)return;
+  for(const row of [...spec.bulletLists,...(spec.remove??[])]) {
+    const saved=snapshot.meetingParagraphs.find(p=>p.position[mode]===row.index);
+    if(!saved||saved.position.direct===null||snapshot[mode][row.index]!==normalized(row.before))
+      fail('stale_list_target','The saved top-level paragraph differs from the requested anchor.');
+    if(spec.remove?.includes(row)&&(!saved.plainRemoval||(row.bullet===true?!saved.bullet:Boolean(saved.list))))
+      fail('unsafe_list_removal','Removal requires ordinary text with the specified list state and no links, review marks or embedded content.');
+  }
+}
+
+function expectedListRows(text,spec) {
+  const before=new Map(),after=new Map();
+  for(const list of spec.bulletLists)(list.position==='Before'?before:after).set(list.index,list.items);
+  const removed=new Set((spec.remove??[]).map(row=>row.index));
+  return text.flatMap((value,i)=>[
+    ...(before.get(i)??[]).map(item=>({text:normalized(item),inserted:true})),
+    ...(removed.has(i)?[]:[{text:value,original:i}]),
+    ...(after.get(i)??[]).map(item=>({text:normalized(item),inserted:true})),
+  ]);
+}
+
 export function verifyParagraphs(before,after,spec,mode) {
   if(spec.meeting)return verifyMeeting(before,after,spec.meeting,mode);
   let expected=spec.trackChanges!==undefined?before.tracked[mode].map(row=>row.current):[...before[mode]];
   for(const x of spec.paragraphs)if(x.after!==undefined)expected[x.index]=normalized(x.after);
   expected.push(...spec.append.map(x=>normalized(x.text)));
+  const listRows=spec.bulletLists&&expectedListRows(expected,spec);
+  if(listRows)expected=listRows.map(row=>row.text);
   if(spec.replaceBody)expected=spec.replaceBody.map(x=>normalized(x.text));
   const expectedReview=structuredClone(before.review);expectedReview.insertions=expectedReview.insertions.filter(x=>!(spec.acceptInsertions||[]).some(t=>t.id===x['@_id']));
   const issues=spec.trackChanges!==undefined?trackedIssues(before,after,spec,mode):[];
-  if(JSON.stringify(spec.replaceBody?expected.filter(x=>x.trim()):expected)!==JSON.stringify(spec.replaceBody?after[mode].filter(x=>x.trim()):spec.trackChanges!==undefined?after.tracked[mode].map(row=>row.current):after[mode]))issues.push('paragraph text differs');
+  let observed=spec.trackChanges!==undefined?after.tracked[mode].map(row=>row.current):after[mode];
+  // Word retains the terminal paragraph mark when deleting the last paragraph.
+  if(listRows&&spec.remove?.some(row=>row.index===before[mode].length-1)&&
+     observed.length===expected.length+1&&observed.at(-1)==='')observed=observed.slice(0,-1);
+  if(spec.replaceBody){expected=expected.filter(x=>x.trim());observed=observed.filter(x=>x.trim());}
+  if(JSON.stringify(expected)!==JSON.stringify(observed))issues.push('paragraph text differs');
+  if(listRows)listRows.forEach((row,index)=>{
+    const saved=after.meetingParagraphs.find(p=>p.position[mode]===index);
+    if(!row.inserted){
+      const prior=before.meetingParagraphs?.find(p=>p.position[mode]===row.original);
+      if(prior&&(!saved||prior.bullet!==saved.bullet||prior.style!==saved.style||prior.directFont!==saved.directFont))
+        issues.push('existing paragraph formatting changed at paragraph '+index);
+    }
+    if(row.inserted&&(!saved?.bullet||saved.directFont||![undefined,'Normal','ListParagraph'].includes(saved.style)))
+      issues.push('native default-style bullet missing at paragraph '+index);
+  });
   const commentsPreserved=spec.trackChanges!==undefined
     ? sameReviewEvidence({...expectedReview,insertions:[]},{...after.review,insertions:[]})
     : sameReviewEvidence(expectedReview,after.review);

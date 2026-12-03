@@ -136,3 +136,18 @@ test('spacing-only edit preserves a native bullet and verifies the saved paragra
  after.meetingParagraphs[0].style='Normal';
  assert.equal(verifyParagraphs(before,after,edited,'direct').status,'saved_paragraphs_unverified');
 });
+
+test('section lists preserve human paragraphs and require native bullets with default fonts',()=>{
+  const edit=validate({paragraphs:[],links:[],append:[],bulletLists:[
+    {index:2,before:'Actions',position:'Before',items:['New note']},
+    {index:2,before:'Actions',position:'After',items:['First action','Second action']},
+  ],remove:[{index:3,before:'Old draft'}]});
+  const before={direct:['Notes','Human note','Actions','Old draft'],anchors:[],media:{},review:{insertions:[]},commentStates:{},links:[]};
+  const direct=['Notes','Human note','New note','Actions','First action','Second action'];
+  const after={...before,direct,meetingParagraphs:direct.map((_,i)=>({position:{direct:i},bullet:[2,4,5].includes(i)}))};
+  assert.equal(verifyParagraphs(before,after,edit,'direct').status,'saved_paragraphs_verified');
+  assert.equal(verifyParagraphs(before,{...after,direct:[...direct,'']},edit,'direct').status,'saved_paragraphs_verified');
+  after.meetingParagraphs[2].directFont=true;
+  assert.match(verifyParagraphs(before,after,edit,'direct').issues.join(' '),/default-style bullet/);
+  assert.throws(()=>validate({...edit,remove:[{index:2,before:'Actions'}]}),/invalid_bullet_list_edit/);
+});

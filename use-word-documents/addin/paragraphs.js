@@ -2,7 +2,7 @@
 globalThis.AgentHandsParagraphs = (() => {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   function validate(spec) {
-    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting','trackChanges'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
+    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting','trackChanges','bulletLists','remove'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
     if(spec.resolveComments!==undefined && (!Array.isArray(spec.resolveComments)||spec.resolveComments.length>30||new Set(spec.resolveComments.map(c=>c.id)).size!==spec.resolveComments.length||spec.resolveComments.some(c=>!c||Object.keys(c).some(k=>!['id','content','authorName'].includes(k))||['id','content','authorName'].some(k=>typeof c[k]!=='string'||!c[k]||c[k].length>12000))))fail('invalid_comment_resolution');
     if(spec.acceptInsertions!==undefined && (!Array.isArray(spec.acceptInsertions)||!spec.acceptInsertions.length||spec.acceptInsertions.length>20||spec.acceptInsertions.some(x=>!x||Object.keys(x).some(k=>!['id','author','date','text'].includes(k))||['id','author','date','text'].some(k=>typeof x[k]!=='string')||!x.id||!x.author||!Number.isFinite(Date.parse(x.date))||x.text.length>12000)||new Set(spec.acceptInsertions.map(x=>x.id)).size!==spec.acceptInsertions.length))fail('invalid_insertion_acceptance');
     if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
@@ -15,6 +15,20 @@ globalThis.AgentHandsParagraphs = (() => {
       spec.links.length || spec.append.length || spec.resolveComments || spec.acceptInsertions || spec.replaceBody || spec.meeting ||
       spec.paragraphs.some(p=>!p || typeof p.before!=='string' || typeof p.after!=='string' || p.before===p.after ||
         !p.before.trim() || !p.after.trim() || /[\r\n\v\t]/.test(p.before+p.after) || p.format || p.spacing || p.inlineLink || p.inlinePicture)))fail('invalid_tracked_text_edit');
+    if(spec.bulletLists!==undefined || spec.remove!==undefined) {
+      const plain=(text,limit)=>typeof text==='string' && text.trim() && text.length<=limit && !/[\x00-\x1f]/.test(text);
+      const target=row=>row && Number.isInteger(row.index) && row.index>=0 && row.index<=10000 && plain(row.before,2000);
+      const lists=spec.bulletLists, remove=spec.remove??[];
+      if(!Array.isArray(lists)||!lists.length||lists.length>8||
+         lists.some(row=>!target(row)||Object.keys(row).some(k=>!['index','before','items','position'].includes(k))||
+           !['Before','After'].includes(row.position)||!Array.isArray(row.items)||!row.items.length||row.items.length>30||
+           row.items.some(item=>!plain(item,2000)))||
+         !Array.isArray(remove)||remove.length>30||remove.some(row=>!target(row)||Object.keys(row).some(key=>!['index','before','bullet'].includes(key))||(row.bullet!==undefined&&row.bullet!==true))||
+         new Set(lists.map(row=>row.index+row.position)).size!==lists.length||new Set(remove.map(row=>row.index)).size!==remove.length||
+         remove.some(row=>lists.some(list=>list.index===row.index))||
+         spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments||spec.acceptInsertions||spec.replaceBody||spec.meeting||spec.trackChanges!==undefined)
+        fail('invalid_bullet_list_edit');
+    }
     const seen=new Set();
     const style=x=>{
       if (!x || Object.keys(x).some(k=>!['style','size','bold','spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'].includes(k)) || !['Normal','Title','Subtitle','Heading1','Heading2','Heading3','Caption'].includes(x.style)) fail('invalid_paragraph_style');
@@ -67,6 +81,9 @@ globalThis.AgentHandsParagraphs = (() => {
       const before=spec.trackChanges!==undefined?await currentText(context,paragraphs):paragraphs.items.map(p=>p.text);
       if(JSON.stringify(before.map(normalize))!==JSON.stringify(job.before.map(normalize)))fail('stale_preview');
       if(spec.meeting)return await globalThis.AgentHandsMeeting.run(context,job,guard,paragraphs,before);
+      for(const row of [...(spec.bulletLists??[]),...(spec.remove??[])]) {
+        if(before[row.index]===undefined||normalize(before[row.index])!==normalize(row.before))fail('stale_list_target');
+      }
       const accepted=[];
       if(spec.acceptInsertions?.length){
         const changes=context.document.body.getTrackedChanges();changes.load('items/author,items/date,items/text,items/type');await context.sync();
@@ -157,6 +174,14 @@ globalThis.AgentHandsParagraphs = (() => {
         const html=spec.replaceBody.map(x=>{const f=x.format,tag={Title:'h1',Heading1:'h2',Heading2:'h3'}[f.style]||'p';return `<${tag} style="font-family:Aptos;font-size:${f.size??11}pt;color:#000000;font-weight:${f.bold?'bold':'normal'};margin-top:${f.spaceBefore??0}pt;margin-bottom:${f.spaceAfter??6}pt">${esc(x.text)}</${tag}>`;}).join('');
         context.document.body.insertHtml(html,'Replace');
       }
+      for(const block of spec.bulletLists??[]) {
+        const first=paragraphs.items[block.index].insertParagraph(block.items[0],block.position);
+        first.styleBuiltIn='Normal';
+        const list=first.startNewList();
+        list.setLevelBullet(0,Word.ListBullet.solid);
+        for(const item of block.items.slice(1))list.insertParagraph(item,'End');
+      }
+      for(const row of spec.remove??[])paragraphs.items[row.index].delete();
       for(const c of accepted)c.accept();
       for(const r of replacements)r.range.insertText(r.text,'Replace');
       for(const x of targets){
