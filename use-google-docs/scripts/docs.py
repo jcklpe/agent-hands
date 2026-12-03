@@ -895,9 +895,22 @@ def command_replace_images(args):
     return image_tools().command_replace(args, globals())
 
 
+def command_revision_plan(args):
+    import revision_plan
+    return revision_plan.command(args, globals())
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Read Google Docs and perform one exact, revision-guarded replacement.")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    revision_parser = subparsers.add_parser("revision-plan", help="Preview/apply explicit text edits as native suggestions; no comparison logic")
+    revision_parser.add_argument("--document-id", required=True)
+    revision_parser.add_argument("--tab-id", required=True)
+    revision_parser.add_argument("--plan", required=True)
+    revision_parser.add_argument("--expect")
+    revision_parser.add_argument("--record")
+    revision_parser.add_argument("--execute", action="store_true")
+    revision_parser.set_defaults(func=command_revision_plan)
     read_parser = subparsers.add_parser("read", help="Render text and supplied reference labels; mark unavailable or unsupported content")
     read_parser.add_argument("--document-id")
     read_parser.add_argument("--tab-id", action="append", default=[])
