@@ -3,6 +3,7 @@ import {XMLParser,XMLValidator} from 'fast-xml-parser';
 import {createHash} from 'node:crypto';
 import {fail} from './core.mjs';
 import {commentEvidence,sameReviewEvidence} from './tail-core.mjs';
+import '../addin/meeting-section.js';
 import '../addin/paragraphs.js';
 export const validateParagraphs=globalThis.AgentHandsParagraphs.validate;
 export const normalized=x=>x.replace(/[\r\f\u0005]/g,'').replace(/\v/g,'\n').replace(/\u00a0/g,' ');
@@ -15,7 +16,7 @@ export function validateResolutionTargets(snapshot,spec){
   const text=node=>typeof node==='string'?node:Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?Object.entries(node).filter(([k])=>!k.startsWith('@_')).map(([k,v])=>(k==='t'||k==='#text')?text(v):typeof v==='object'?text(v):'').join(''):'';
   for(const target of spec.resolveComments||[]){const matches=comments.filter(c=>c['@_id']===target.id&&c['@_author']===target.authorName&&normalized(text(c)).trim()===normalized(target.content).trim());if(matches.length!==1||snapshot.commentStates[target.id])fail('stale_comment','The saved comment differs or is already resolved.');}
 }
-export function paragraphSnapshot(bytes) {
+export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false) {
   let size=0;
   const entries=unzipSync(new Uint8Array(bytes),{filter:e=>{size+=e.originalSize;if(size>64000000||e.originalSize<0)fail('oversized_document','DOCX exceeds the readback bound.');return true;}});
   const parse=file=>{const xml=strFromU8(entries[file]);if(/<!DOCTYPE|<!ENTITY/.test(xml)||XMLValidator.validate(xml)!==true)fail('invalid_document','Invalid XML.');return new XMLParser({preserveOrder:true,removeNSPrefix:true,ignoreAttributes:false,trimValues:false,parseTagValue:false}).parse(xml);};
@@ -23,7 +24,50 @@ export function paragraphSnapshot(bytes) {
   if(!body)fail('invalid_document','Missing document body.');
   const text=nodes=>nodes.map(n=>n.t?n.t.map(x=>x['#text']??'').join(''):n.tab?'\t':n.br?(n[':@']?.['@_type']==='page'?'':'\n'):Object.entries(n).filter(([k,v])=>k!==':@'&&Array.isArray(v)).map(([,v])=>text(v)).join('')).join('');
   const all=[],direct=[],anchors=[],links=[];
-  function walk(nodes,top=false){for(const n of nodes){if(n.p){const value=normalized(text(n.p));all.push(value);if(top)direct.push(value);}for(const [k,v] of Object.entries(n)){if(['commentRangeStart','commentRangeEnd','commentReference'].includes(k))anchors.push({kind:k,id:n[':@']?.['@_id']});if(k==='hyperlink')links.push({id:n[':@']?.['@_id'],text:text(v)});if(Array.isArray(v))walk(v);}}}
+  const linkPositions=[], meetingParagraphs=[], pictures=[];
+  function descendants(nodes,key) {
+    return nodes.flatMap(node=>Object.entries(node).flatMap(([name,children])=>name===key?[node]:Array.isArray(children)?descendants(children,key):[]));
+  }
+  const numberFormats=new Map();
+  if(includeMeeting && entries['word/numbering.xml']){
+    const definitions=parse('word/numbering.xml').find(x=>x.numbering)?.numbering??[];
+    const attr=(item,name)=>item?.[':@']?.['@_'+name];
+    const abstract=new Map(definitions.filter(x=>x.abstractNum).map(x=>[
+      attr(x,'abstractNumId'),new Map(x.abstractNum.filter(y=>y.lvl).map(y=>[attr(y,'ilvl'),attr(y.lvl.find(z=>z.numFmt),'val')]))
+    ]));
+    for(const number of definitions.filter(x=>x.num)){
+      numberFormats.set(attr(number,'numId'),abstract.get(attr(number.num.find(x=>x.abstractNumId),'val')));
+    }
+  }
+  function walk(nodes,top=false,owner=null){
+    for(const n of nodes){
+      let paragraph=owner;
+      if(n.p){
+        const value=normalized(text(n.p));
+        paragraph={all:all.length,direct:top?direct.length:null};
+        all.push(value);
+        if(top)direct.push(value);
+        if(includeMeeting){
+          const props=n.p.find(x=>x.pPr)?.pPr??[];
+          const num=props.find(x=>x.numPr)?.numPr??[];
+          const val=(items,key)=>items.find(x=>x[key])?.[':@']?.['@_val'];
+          meetingParagraphs.push({position:paragraph,style:val(props,'pStyle'),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
+        }
+      }
+      for(const [k,v] of Object.entries(n)){
+        if(['commentRangeStart','commentRangeEnd','commentReference'].includes(k))anchors.push({kind:k,id:n[':@']?.['@_id']});
+        if(k==='hyperlink'){links.push({id:n[':@']?.['@_id'],text:text(v)});linkPositions.push(paragraph);}
+        if(includeMeeting && k==='docPr' && paragraph)meetingParagraphs[paragraph.all].images.push(n[':@']?.['@_descr']);
+        if(includePictures && k==='inline' && paragraph) {
+          const descriptions=descendants(v,'docPr'), images=descendants(v,'blip');
+          if(descriptions.length===1 && images.length===1) {
+            pictures.push({position:paragraph,alt:descriptions[0][':@']?.['@_descr'],id:images[0][':@']?.['@_embed']});
+          }
+        }
+        if(Array.isArray(v))walk(v,false,paragraph);
+      }
+    }
+  }
   walk(body,true);
   const rels={};if(entries['word/_rels/document.xml.rels'])for(const n of parse('word/_rels/document.xml.rels').find(x=>x.Relationships)?.Relationships||[])if(n.Relationship)rels[n[':@']['@_Id']]=n[':@'];
   const media={};for(const [p,data] of Object.entries(entries))if(p.startsWith('word/media/'))media[p]=createHash('sha256').update(data).digest('hex');
@@ -34,13 +78,26 @@ export function paragraphSnapshot(bytes) {
     for(const n of comments.filter(n=>n.comment)){const ps=n.comment.filter(x=>x.p),pid=ps.at(-1)?.[':@']?.['@_paraId'];const state=states.find(x=>x.commentEx&&x[':@']?.['@_paraId']===pid);commentStates[n[':@']['@_id']]=['1','true'].includes(state?.[':@']?.['@_done']);}
   }
   const unsafeBody=/<(?:\w+:)?(?:sdt|object|drawing|fldChar|fldSimple|del|moveFrom|moveTo)\b/.test(strFromU8(entries['word/document.xml']));
-  return {unsafeBody,all,direct,anchors,links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates};
+  const pictureEvidence=pictures.map(({id,...picture})=>{
+    const target=rels[id]?.['@_Target'];
+    const path=target&&rels[id]?.['@_TargetMode']!=='External'?new URL(target,'https://package.invalid/word/document.xml').pathname.slice(1):null;
+    const digest=path&&entries[path]?createHash('sha256').update(entries[path]).digest('hex'):undefined;
+    return {...picture,path,digest};
+  });
+  return {unsafeBody,all,direct,anchors,links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates,...(includeLinkPositions||includeMeeting?{linkPositions}:{}),...(includeMeeting?{meetingParagraphs}:{}),...(includePictures?{pictures:pictureEvidence}:{})};
+}
+export function validatePictureTargets(snapshot,spec,mode) {
+  for(const {index,inlinePicture} of spec.paragraphs.filter(edit=>edit.inlinePicture)){
+    const found=snapshot.pictures.filter(picture=>picture.position[mode]===index);
+    if(found.length!==1||found[0].alt!==inlinePicture.beforeAlt||!found[0].digest)fail('stale_picture','The saved inline picture differs from the selected image.');
+  }
 }
 export function paragraphMode(snapshot,live) {
   for(const mode of ['direct','all'])if(JSON.stringify(snapshot[mode])===JSON.stringify(live.map(normalized)))return mode;
   fail('cloud_baseline_mismatch','Word and the downloaded document have different paragraph sequences.');
 }
 export function verifyParagraphs(before,after,spec,mode) {
+  if(spec.meeting)return verifyMeeting(before,after,spec.meeting,mode);
   let expected=[...before[mode]];
   for(const x of spec.paragraphs)if(x.after!==undefined)expected[x.index]=normalized(x.after);
   expected.push(...spec.append.map(x=>normalized(x.text)));
@@ -52,8 +109,53 @@ export function verifyParagraphs(before,after,spec,mode) {
   const expectedComments={...before.commentStates};for(const c of spec.resolveComments||[])expectedComments[c.id]=true;
   if(JSON.stringify(expectedComments)!==JSON.stringify(after.commentStates||{}))issues.push('comment resolution differs');
   if(JSON.stringify(before.anchors)!==JSON.stringify(after.anchors))issues.push('comment anchors changed');
-  if(JSON.stringify(before.media)!==JSON.stringify(after.media))issues.push('embedded media changed');
+  const pictureEdits=spec.paragraphs.filter(edit=>edit.inlinePicture);
+  if(pictureEdits.length){
+    const targeted=picture=>pictureEdits.some(edit=>edit.index===picture.position[mode]);
+    const untargeted=snapshot=>snapshot.pictures.filter(picture=>!targeted(picture)).map(({path,...picture})=>picture);
+    if(JSON.stringify(untargeted(before))!==JSON.stringify(untargeted(after)))issues.push('another inline picture changed');
+    for(const {index,inlinePicture} of pictureEdits){
+      const images=after.pictures.filter(picture=>picture.position[mode]===index);
+      const digest=createHash('sha256').update(Buffer.from(inlinePicture.png,'base64')).digest('hex');
+      if(images.length!==1||images[0].alt!==inlinePicture.alt||images[0].digest!==digest)issues.push('inline picture differs at paragraph '+index);
+    }
+    for(const edit of spec.paragraphs.filter(x=>x.after!==undefined)){
+      const bullet=snapshot=>snapshot.meetingParagraphs.find(row=>row.position[mode]===edit.index)?.bullet;
+      if(bullet(before)!==bullet(after))issues.push('list format changed at paragraph '+edit.index);
+    }
+  }else if(JSON.stringify(before.media)!==JSON.stringify(after.media))issues.push('embedded media changed');
   const links=(spec.replaceBody?[]:before.links).map(l=>({...l,address:spec.links.find(x=>x.before===l.address)?.after??l.address}));
-  if(JSON.stringify(links)!==JSON.stringify(after.links))issues.push('hyperlink text or destination differs');
+  const remainingLinks=[...after.links];
+  const positions=[...(after.linkPositions??[])];
+  for(const {index,inlineLink} of spec.paragraphs.filter(x=>x.inlineLink)){
+    const matches=remainingLinks.flatMap((link,i)=>positions[i]?.[mode]===index&&link.text===inlineLink.text&&link.address===inlineLink.address?[i]:[]);
+    if(matches.length!==1){issues.push('inline hyperlink differs at paragraph '+index);continue;}
+    remainingLinks.splice(matches[0],1);
+    positions.splice(matches[0],1);
+  }
+  if(JSON.stringify(links)!==JSON.stringify(remainingLinks))issues.push('hyperlink text or destination differs');
   return {status:issues.length?'saved_paragraphs_unverified':'saved_paragraphs_verified',issues,commentsPreserved:sameReviewEvidence(expectedReview,after.review),resolvedComments:issues.length?undefined:(spec.resolveComments||[]).length,visualAcceptanceRequired:true,replayAllowed:false};
+}
+
+function verifyMeeting(before,after,spec,mode) {
+  const meeting=globalThis.AgentHandsMeeting;
+  const {anchor,tail,start}=meeting.locate(spec,before[mode]);
+  const expected=meeting.layout(spec), actual=after[mode], issues=[];
+  const first=actual.indexOf(spec.title), following=actual.indexOf(spec.anchor);
+  if(!meeting.same(actual,[...before[mode].slice(0,start),...expected.text,...before[mode].slice(anchor,tail)]))issues.push('meeting order or paragraph text differs');
+  const section=after.meetingParagraphs.filter(row=>row.position[mode]!=null&&row.position[mode]>=first&&row.position[mode]<following);
+  for(const text of [...expected.agenda.map(row=>row.text),...spec.additional]){
+    const matching=section.find(row=>actual[row.position[mode]]===text);
+    if(!matching?.bullet)issues.push('native bullet missing for '+text);
+  }
+  if(section.filter(row=>row.images.includes(spec.diagram.alt)).length!==1)issues.push('diagram or alternative text missing');
+  const inside=(positions,i,start,end)=>positions[i]?.[mode]!=null&&positions[i][mode]>=start&&positions[i][mode]<end;
+  const installed=after.links.filter((_,i)=>inside(after.linkPositions,i,first,following));
+  if(JSON.stringify(installed)!==JSON.stringify(expected.agenda.flatMap(row=>row.links)))issues.push('meeting links differ');
+  const prior=before.links.filter((_,i)=>!inside(before.linkPositions,i,tail,Infinity));
+  const preserved=after.links.filter((_,i)=>!inside(after.linkPositions,i,first,following));
+  if(JSON.stringify(prior)!==JSON.stringify(preserved))issues.push('other links changed');
+  if(!sameReviewEvidence(before.review,after.review)||JSON.stringify(before.anchors)!==JSON.stringify(after.anchors)||JSON.stringify(before.commentStates)!==JSON.stringify(after.commentStates))issues.push('review evidence changed');
+  if(Object.entries(before.media).some(([path,digest])=>after.media[path]!==digest))issues.push('existing media changed');
+  return {status:issues.length?'saved_paragraphs_unverified':'saved_paragraphs_verified',issues,commentsPreserved:!issues.includes('review evidence changed'),visualAcceptanceRequired:true,replayAllowed:false};
 }

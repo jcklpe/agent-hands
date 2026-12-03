@@ -1,10 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import '../addin/paragraphs.js';
 import {verifyParagraphs} from '../scripts/paragraph-core.mjs';
 const {validate,run}=globalThis.AgentHandsParagraphs;
 const spec={paragraphs:[{index:0,before:'Original answer',after:'Updated answer'}],links:[],append:[]};
 test('bounded paragraph input rejects duplicate targets, executable fields and unsafe links',()=>{for(const s of [{...spec,script:'execute'},{...spec,paragraphs:[...spec.paragraphs,...spec.paragraphs]},{...spec,links:[{before:'https://example.test/a',after:'https://different.test/a'}]}])assert.throws(()=>validate(s));});
+test('an inline link must save in its selected paragraph without changing existing links',()=>{
+  const oldLink={text:'Existing guide',address:'https://example.test/guide'};
+  const inlineLink={text:'Sandbox',address:'https://example.test/course'};
+  const edit={paragraphs:[{index:1,before:'Sandbox agenda',inlineLink}],links:[],append:[]};
+  const before={direct:['Existing guide','Sandbox agenda'],anchors:[],media:{},review:{insertions:[]},commentStates:{},links:[oldLink]};
+  const after={...before,links:[oldLink,inlineLink],linkPositions:[{direct:0},{direct:1}]};
+  assert.equal(verifyParagraphs(before,after,validate(edit),'direct').status,'saved_paragraphs_verified');
+  assert.equal(verifyParagraphs(before,{...after,linkPositions:[{direct:0},{direct:0}]},edit,'direct').status,'saved_paragraphs_unverified');
+  assert.throws(()=>validate({...edit,paragraphs:[{...edit.paragraphs[0],inlineLink:{...inlineLink,address:'javascript:alert(1)'}}]}));
+});
+test('meeting readback requires newest-first placement, native lists, links, and diagram evidence',()=>{
+  const meeting={
+    anchor:'Friday 11/13',title:'Friday 12/4',retire:['Friday 12/4','Previous agenda'],
+    agenda:[{parts:[{label:'Sandbox',address:'https://example.test/course'},'- Walk through the demo.']}],
+    additional:['Both audiences use the same flyer.'],
+    diagram:{alt:'Shared flyer splits into role-specific paths.'},
+  };
+  const before={direct:['At a Glance','Friday 11/13','Friday 12/4','Previous agenda'],anchors:[],media:{},review:{insertions:[]},commentStates:{},links:[],linkPositions:[]};
+  const direct=['At a Glance','Friday 12/4','Agenda','Sandbox - Walk through the demo.','Additional Information','Both audiences use the same flyer.','','Notes','Follow ups','Friday 11/13'];
+  const after={...before,direct,links:[{text:'Sandbox',address:'https://example.test/course'}],linkPositions:[{direct:3}],
+    meetingParagraphs:direct.map((_,i)=>({position:{direct:i},bullet:[3,5].includes(i),images:i===6?[meeting.diagram.alt]:[]}))};
+  assert.equal(verifyParagraphs(before,after,{meeting},'direct').status,'saved_paragraphs_verified');
+  after.meetingParagraphs[5].bullet=false;
+  assert.match(verifyParagraphs(before,after,{meeting},'direct').issues.join(' '),/native bullet missing/);
+  assert.throws(()=>globalThis.AgentHandsMeeting.locate(meeting,['At a Glance','Friday 12/4','Previous agenda','Friday 11/13']));
+});
+test('picture readback binds the replacement bytes and alt text to the selected paragraph',()=>{
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=';
+  const spec={paragraphs:[{index:0,before:'',inlinePicture:{beforeAlt:'Old chart',alt:'New chart',png,width:440,height:176}}],links:[],append:[]};
+  const before={direct:[''],anchors:[],review:{insertions:[]},commentStates:{},links:[],
+    pictures:[{position:{direct:0},alt:'Old chart',path:'media/old.png',digest:'old'}]};
+  const digest=createHash('sha256').update(Buffer.from(png,'base64')).digest('hex');
+  const after={...before,pictures:[{position:{direct:0},alt:'New chart',path:'media/new.png',digest}]};
+  assert.equal(verifyParagraphs(before,after,validate(spec),'direct').status,'saved_paragraphs_verified');
+  assert.match(verifyParagraphs(before,{...after,pictures:[{...after.pictures[0],digest:'other'}]},spec,'direct').issues.join(' '),/inline picture differs/);
+});
 for(const cause of ['tracking','stale','revision'])test('paragraph refuses '+cause+' before mutation',async()=>{let saved=false;const p={text:cause==='stale'?'Different answer':'Original answer',getComments:()=>({items:[],load(){}}),getRange:()=>({getTrackedChanges:()=>({items:cause==='revision'?[{}]:[],load(){}})})};const c={document:{body:{paragraphs:{items:[p],load(){}}},changeTrackingMode:cause==='tracking'?'TrackAll':'Off',load(){},save(){saved=true;}},async sync(){}};const result=await run(c,{action:'paragraphs-apply',before:['Original answer'],spec},{},async()=>{});assert.equal(result.status,'refused_before_mutation');assert.equal(saved,false);});
 test('manual-break range is expanded and verified before replacement',async()=>{let changed;const before='Keep first\vsecond tail',after='Keep corrected tail',span={text:'first\vsecon',load(){},insertText:t=>{changed=t;}};const p={text:before,font:{},getComments:()=>({items:[{id:'1'}],load(){}}),getRange:()=>({getTrackedChanges:()=>({items:[],load(){}}),search:term=>({items:[{text:term,expandTo:()=>span}],load(){}})})};const c={document:{body:{paragraphs:{items:[p],load(){}}},changeTrackingMode:'Off',load(){},save(){}},async sync(){}};const result=await run(c,{action:'paragraphs-apply',before:[before],spec:{paragraphs:[{index:0,before,after}],links:[],append:[]}},{},async()=>{});assert.equal(result.status,'paragraphs_save_returned');assert.equal(changed,'correcte');});
 

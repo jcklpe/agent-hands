@@ -56,6 +56,8 @@ For explicitly authorized edits spanning named paragraphs, use `scripts/paragrap
 
 The specification has `paragraphs`, `links` and `append` arrays. Each paragraph supplies `index`, `before` and optional `after`/`format`; formatting uses semantic built-in styles, plain black Aptos text and bounded sizes/spacing. The adapter preserves surrounding text when changing a commented paragraph, verifies literal search spans (including spans across manual line breaks), and refuses enabled Track Changes, revisions in edited paragraphs or removal of an entire comment anchor. Existing untouched tracked insertions are retained. Saved checks compare all paragraph text, comment content/attribution/anchors, tracked insertions, media and hyperlink destinations. They do not certify arbitrary formatting fidelity; render and inspect the result separately. Same-paragraph coauthor races remain possible after the last check.
 
+A paragraph edit can add one `inlineLink` with `text` and an HTTPS `address`. The label must occur exactly once in both the before and resulting paragraph text. The live paragraph must have no existing hyperlinks. Readback verifies the new label and destination in the selected paragraph and preserves the prior set of links.
+
 Disposable macOS tests covered a comment-anchored correction, changed heading/body styles, preserved insertion and table, and an appended heading. The owned session closes before persistence checks. A delayed cloud save may need later read-only verification; never repeat a dispatched edit automatically.
 
 ## Other bounds and failures

@@ -2,11 +2,15 @@
 globalThis.AgentHandsParagraphs = (() => {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   function validate(spec) {
-    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
+    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
     if(spec.resolveComments!==undefined && (!Array.isArray(spec.resolveComments)||spec.resolveComments.length>30||new Set(spec.resolveComments.map(c=>c.id)).size!==spec.resolveComments.length||spec.resolveComments.some(c=>!c||Object.keys(c).some(k=>!['id','content','authorName'].includes(k))||['id','content','authorName'].some(k=>typeof c[k]!=='string'||!c[k]||c[k].length>12000))))fail('invalid_comment_resolution');
     if(spec.acceptInsertions!==undefined && (!Array.isArray(spec.acceptInsertions)||!spec.acceptInsertions.length||spec.acceptInsertions.length>20||spec.acceptInsertions.some(x=>!x||Object.keys(x).some(k=>!['id','author','date','text'].includes(k))||['id','author','date','text'].some(k=>typeof x[k]!=='string')||!x.id||!x.author||!Number.isFinite(Date.parse(x.date))||x.text.length>12000)||new Set(spec.acceptInsertions.map(x=>x.id)).size!==spec.acceptInsertions.length))fail('invalid_insertion_acceptance');
     if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
     if((spec.acceptInsertions||spec.replaceBody)&&(spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments?.length||(spec.acceptInsertions&&spec.replaceBody)))fail('mixed_structural_edit');
+    if(spec.meeting!==undefined) {
+      if(spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments||spec.acceptInsertions||spec.replaceBody)fail('mixed_structural_edit');
+      globalThis.AgentHandsMeeting.validate(spec.meeting);
+    }
     const seen=new Set();
     const style=x=>{
       if (!x || Object.keys(x).some(k=>!['style','size','bold','spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'].includes(k)) || !['Normal','Title','Subtitle','Heading1','Heading2','Heading3','Caption'].includes(x.style)) fail('invalid_paragraph_style');
@@ -15,8 +19,23 @@ globalThis.AgentHandsParagraphs = (() => {
     };
     for(const x of spec.replaceBody||[])style(x.format);
     for(const p of spec.paragraphs) {
-      if(!p || Object.keys(p).some(k=>!['index','before','after','format'].includes(k)) || !Number.isInteger(p.index)||p.index<0||p.index>10000||seen.has(p.index)||typeof p.before!=='string'||(p.after!==undefined&&(typeof p.after!=='string'||p.after.length>12000||/[\x00-\x08\x0b-\x1f]/.test(p.after))))fail('invalid_paragraph_edit');
+      if(!p || Object.keys(p).some(k=>!['index','before','after','format','inlineLink','inlinePicture'].includes(k)) || !Number.isInteger(p.index)||p.index<0||p.index>10000||seen.has(p.index)||typeof p.before!=='string'||(p.after!==undefined&&(typeof p.after!=='string'||p.after.length>12000||/[\x00-\x08\x0b-\x1f]/.test(p.after))))fail('invalid_paragraph_edit');
       seen.add(p.index);if(p.format)style(p.format);
+      if(p.inlineLink!==undefined) {
+        const link=p.inlineLink;
+        if(!link||Object.keys(link).some(k=>!['text','address'].includes(k))||typeof link.text!=='string'||!link.text.trim()||link.text.length>120||/[\x00-\x1f]/.test(link.text)||typeof link.address!=='string'||link.address.length>2000)fail('invalid_inline_link');
+        const address=URL.parse(link.address);
+        if(!address||address.protocol!=='https:'||address.username||address.password||(p.after??p.before).split(link.text).length!==2||p.before.split(link.text).length!==2)fail('invalid_inline_link');
+      }
+      if(p.inlinePicture!==undefined) {
+        const item=p.inlinePicture;
+        const label=value=>typeof value==='string'&&value.trim()&&value.length<=500&&!/[\x00-\x1f]/.test(value);
+        if(!item||Object.keys(item).some(k=>!['beforeAlt','alt','png','width','height'].includes(k))||
+           p.before.trim()||p.after!==undefined||p.format||p.inlineLink||spec.append.length||
+           !label(item.beforeAlt)||!label(item.alt)||item.beforeAlt===item.alt||
+           typeof item.png!=='string'||item.png.length>160000||!/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(item.png)||
+           ![item.width,item.height].every(n=>Number.isFinite(n)&&n>0&&n<=480))fail('invalid_inline_picture');
+      }
     }
     for(const x of spec.append) {if(!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))fail('invalid_append');style(x.format);}
     for(const l of spec.links) {if(!l||Object.keys(l).some(k=>!['before','after'].includes(k)))fail('invalid_link');const a=new URL(l.before),b=new URL(l.after);if(a.protocol!=='https:'||b.protocol!=='https:'||a.origin!==b.origin||a.username||a.password||b.username||b.password||l.before===l.after)fail('invalid_link');}
@@ -31,6 +50,7 @@ globalThis.AgentHandsParagraphs = (() => {
       const before=paragraphs.items.map(p=>p.text);
       if(context.document.changeTrackingMode!=='Off')fail('tracking_enabled');
       if(JSON.stringify(before.map(normalize))!==JSON.stringify(job.before.map(normalize)))fail('stale_preview');
+      if(spec.meeting)return await globalThis.AgentHandsMeeting.run(context,job,guard,paragraphs,before);
       const accepted=[];
       if(spec.acceptInsertions?.length){
         const changes=context.document.body.getTrackedChanges();changes.load('items/author,items/date,items/text,items/type');await context.sync();
@@ -42,9 +62,25 @@ globalThis.AgentHandsParagraphs = (() => {
         const comments=context.document.body.getComments();comments.load('items/id,items/content,items/authorName,items/resolved');await context.sync();
         for(const requested of spec.resolveComments){const matches=comments.items.filter(c=>normalize(c.content).replace(/\s/g,'')===normalize(requested.content).replace(/\s/g,'')&&c.authorName===requested.authorName);if(matches.length!==1||matches[0].resolved)fail('stale_comment');resolved.push(matches[0]);}
       }
-      const targets=[], replacements=[];
+      const targets=[], replacements=[], inlineLinks=[], pictures=[];
+      const findLinkText=(p,text)=>p.getRange('Content').search(text.replace(/\^/g,'^^'),{matchCase:true,matchWildcards:false,matchWholeWord:false,ignorePunct:false,ignoreSpace:false});
       for(const edit of spec.paragraphs) {
         const p=paragraphs.items[edit.index];if(!p||normalize(p.text)!==normalize(edit.before))fail('stale_paragraph');
+        if(edit.inlinePicture) {
+          const range=p.getRange('Content'), images=range.inlinePictures, comments=range.getComments(), changes=range.getTrackedChanges();
+          images.load('items/altTextDescription,items/altTextTitle');
+          comments.load('items/id');changes.load('items/type');
+          await context.sync();
+          if(images.items.length!==1||images.items[0].altTextDescription!==edit.inlinePicture.beforeAlt||comments.items.length||changes.items.length)fail('stale_picture');
+          pictures.push({image:images.items[0],...edit.inlinePicture});
+        }
+        if(edit.inlineLink) {
+          const matches=findLinkText(p,edit.inlineLink.text), existing=p.getRange('Content').getHyperlinkRanges();
+          matches.load('items/text');existing.load('items/hyperlink');
+          await context.sync();
+          if(existing.items.length||matches.items.length!==1||matches.items[0].text!==edit.inlineLink.text)fail('inline_link_target_unavailable');
+          inlineLinks.push({p,...edit.inlineLink});
+        }
         if(edit.after!==undefined && edit.after!==edit.before) {
           const oldText=edit.before.replace(/[\r\f\u0005]/g,'').replace(/\v/g,'\n'),newText=edit.after.replace(/[\r\f\u0005]/g,'').replace(/\v/g,'\n');let left=0,right=0;
           while(left<oldText.length&&left<newText.length&&oldText[left]===newText[left])left++;
@@ -105,6 +141,22 @@ globalThis.AgentHandsParagraphs = (() => {
       for(const l of links)l.range.hyperlink=l.address;
       for(const x of spec.append)format(context.document.body.insertParagraph(x.text,'End'),x.format);
       for(const c of resolved)c.resolved=true;
+      for(const {image,png,alt,width,height} of pictures){
+        const replacement=image.getRange('Whole').insertInlinePictureFromBase64(png,'Replace');
+        replacement.altTextTitle=image.altTextTitle;
+        replacement.altTextDescription=alt;
+        replacement.width=width;
+        replacement.height=height;
+      }
+      if(inlineLinks.length) {
+        const matches=inlineLinks.map(link=>findLinkText(link.p,link.text));
+        for(const match of matches)match.load('items/text');
+        await context.sync();
+        for(const [i,link] of inlineLinks.entries()) {
+          if(matches[i].items.length!==1||matches[i].items[0].text!==link.text)fail('inline_link_target_changed');
+          matches[i].items[0].hyperlink=link.address;
+        }
+      }
       await context.sync();context.document.save();await context.sync();
       return {status:'paragraphs_save_returned'};
     }catch(e){return {status:dispatched?'uncertain_after_dispatch':'refused_before_mutation',code:e.code||'office_error'};}
