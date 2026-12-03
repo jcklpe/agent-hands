@@ -6,15 +6,74 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import secrets
 import socket
 import tempfile
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+CREDENTIALS_SCRIPTS = Path(__file__).resolve().parents[2] / "setup-credentials" / "scripts"
+CLIENT_NAME = "GOOGLE_OAUTH_CLIENT_JSON"
+REFERENCE_KEY = "refresh_token_name"
+
+
+def credentials_core():
+    """The shared credentials module from the sibling setup-credentials skill, or None when it is not installed."""
+    if not (CREDENTIALS_SCRIPTS / "credentials_core.py").is_file():
+        return None
+    if str(CREDENTIALS_SCRIPTS) not in sys.path:
+        sys.path.append(str(CREDENTIALS_SCRIPTS))
+    import credentials_core as core  # noqa: PLC0415
+    return core
+
+
+def stored_value(name):
+    """A value from the credentials store, or None when the store is not installed or holds nothing."""
+    core = credentials_core()
+    if core is None:
+        return None
+    try:
+        return core.provider_value(name)
+    except core.CredentialError as error:
+        raise ValueError(f"{name} could not be read from the credentials store ({error.kind}): {error}") from None
+
+
+def infisical_store():
+    """The credentials store when Infisical is configured, otherwise None; sign-ins stay in their files without Infisical."""
+    core = credentials_core()
+    if core is None:
+        return None
+    try:
+        store = core.Store()
+    except core.CredentialError as error:
+        raise ValueError(f"The credentials settings could not be read ({error.kind}): {error}") from None
+    return store if store.infisical else None
+
+
+def save_stored(store, name, value):
+    core = credentials_core()
+    try:
+        for notice in store.save(name, value):
+            print(f"WARNING: credentials store: {notice}", file=sys.stderr)
+    except core.CredentialError as error:
+        raise ValueError(f"{name} could not be saved to the credentials store ({error.kind}): {error}") from None
+
+
+def refresh_token_name(token_path):
+    """The store name for a token file's refresh token: google-personal-token.json becomes GOOGLE_REFRESH_TOKEN_PERSONAL and google-token.json GOOGLE_REFRESH_TOKEN."""
+    stem = os.path.basename(token_path)
+    stem = stem[:-5] if stem.endswith(".json") else stem
+    stem = stem[7:] if stem.startswith("google-") else stem
+    stem = stem[:-6] if stem.endswith("-token") else stem
+    suffix = re.sub(r"[^A-Z0-9]+", "_", stem.upper()).strip("_")
+    return "GOOGLE_REFRESH_TOKEN" + ("_" + suffix if suffix and suffix != "TOKEN" else "")
 
 
 def fail(message):
@@ -23,8 +82,14 @@ def fail(message):
 
 
 def load_credentials(path):
-    with open(path, "r", encoding="utf-8") as handle:
-        data = json.load(handle)
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    else:
+        text = stored_value(CLIENT_NAME)
+        if not text:
+            raise ValueError(f"The Google client file does not exist and {CLIENT_NAME} is not in the credentials store")
+        data = json.loads(text)
     if "installed" in data:
         data = data["installed"]
     elif "web" in data:
@@ -104,13 +169,35 @@ def refresh(credentials_path, token_path):
     credentials = load_credentials(credentials_path)
     token = load_token(token_path)
     refresh_token = token.get("refresh_token")
+    name = token.get(REFERENCE_KEY)
+    if not refresh_token and name:
+        refresh_token = stored_value(name)
+        if not refresh_token:
+            raise ValueError(f"{name} is not in the credentials store. Run `setup-google-services/scripts/authorize auth ALIAS` to sign in again.")
     if not refresh_token:
         raise ValueError("No refresh_token found. Run `setup-google-services/scripts/authorize auth ALIAS` first.")
     fields = client_fields(credentials)
     fields.update({"refresh_token": refresh_token, "grant_type": "refresh_token"})
-    updated = post_form(credentials["token_uri"], fields)
+    try:
+        updated = post_form(credentials["token_uri"], fields)
+    except urllib.error.HTTPError as error:
+        try:
+            code = json.loads(error.read().decode("utf-8")).get("error")
+        except (ValueError, AttributeError):
+            code = None
+        if code == "invalid_grant":
+            raise ValueError("Google refused the saved sign-in (expired or revoked). Run `setup-google-services/scripts/authorize auth ALIAS` to sign in again.") from None
+        raise ValueError(f"Google token refresh failed with HTTP {error.code}") from None
+    rotated = updated.pop("refresh_token", None)
     token.update(updated)
-    token["refresh_token"] = refresh_token
+    if name and not token.get("refresh_token"):
+        if rotated and rotated != refresh_token:
+            store = infisical_store()
+            if store is None:
+                raise ValueError(f"Google issued a new refresh token for {name}, but Infisical is not configured to save it")
+            save_stored(store, name, rotated)
+    else:
+        token["refresh_token"] = rotated or refresh_token
     if "expires_in" in updated:
         token["expires_at"] = iso_at(updated["expires_in"])
     token["refreshed_at"] = utc_now().replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -224,16 +311,59 @@ def auth(credentials_path, token_path, scopes, no_browser=False, exact_scopes=Fa
             raise RuntimeError("Google returned a different scope set than requested")
         if not token.get("refresh_token"):
             raise RuntimeError("Google did not issue a refresh token for the dedicated grant")
-    else:
-        existing = load_token(token_path)
-        if "refresh_token" not in token and existing.get("refresh_token"):
-            token["refresh_token"] = existing["refresh_token"]
+    existing = load_token(token_path)
+    if not exact_scopes and "refresh_token" not in token and existing.get("refresh_token"):
+        token["refresh_token"] = existing["refresh_token"]
+    store = infisical_store()
+    if store is not None and token.get("refresh_token"):
+        name = existing.get(REFERENCE_KEY) or refresh_token_name(token_path)
+        save_stored(store, name, token.pop("refresh_token"))
+        token[REFERENCE_KEY] = name
+    elif existing.get(REFERENCE_KEY) and not token.get("refresh_token"):
+        token[REFERENCE_KEY] = existing[REFERENCE_KEY]
     if "expires_in" in token:
         token["expires_at"] = iso_at(token["expires_in"])
     token["obtained_at"] = utc_now().replace(microsecond=0).isoformat().replace("+00:00", "Z")
     token["requested_scopes"] = scopes
     write_token(token_path, token)
     print(f"Wrote Google token: {token_path}", flush=True)
+    return 0
+
+
+def move_refresh_token(token_path):
+    """Move a token file's refresh token into Infisical: save, read back, then keep only its name in the file."""
+    store = infisical_store()
+    if store is None:
+        raise ValueError("Infisical is not configured; see setup-credentials")
+    token = load_token(token_path)
+    refresh_token = token.get("refresh_token")
+    if not refresh_token:
+        if token.get(REFERENCE_KEY):
+            print(json.dumps({"status": "already_moved", "name": token[REFERENCE_KEY]}))
+            return 0
+        raise ValueError("The token file has no refresh token to move")
+    name = token.get(REFERENCE_KEY) or refresh_token_name(token_path)
+    save_stored(store, name, refresh_token)
+    if stored_value(name) != refresh_token:
+        raise ValueError(f"{name} did not read back from the credentials store; the file was not changed")
+    del token["refresh_token"]
+    token[REFERENCE_KEY] = name
+    write_token(token_path, token)
+    print(json.dumps({"status": "moved", "name": name}))
+    return 0
+
+
+def store_client(credentials_path):
+    """Save the OAuth client file to Infisical so another machine needs no copy; the local file is kept."""
+    store = infisical_store()
+    if store is None:
+        raise ValueError("Infisical is not configured; see setup-credentials")
+    with open(credentials_path, "r", encoding="utf-8") as handle:
+        text = json.dumps(json.load(handle), separators=(",", ":"), sort_keys=True)
+    save_stored(store, CLIENT_NAME, text)
+    if stored_value(CLIENT_NAME) != text:
+        raise ValueError(f"{CLIENT_NAME} did not read back from the credentials store")
+    print(json.dumps({"status": "saved", "name": CLIENT_NAME, "local_file": "kept"}))
     return 0
 
 
@@ -249,6 +379,14 @@ def main(argv):
             exact_scopes = "--exact-scopes" in argv[4:]
             scopes = [arg for arg in argv[4:] if arg not in {"--no-browser", "--exact-scopes"}]
             return auth(argv[2], argv[3], scopes, no_browser=no_browser, exact_scopes=exact_scopes)
+        if command == "move-refresh-token":
+            if len(argv) != 3:
+                return fail("Usage: oauth.py move-refresh-token TOKEN")
+            return move_refresh_token(argv[2])
+        if command == "store-client":
+            if len(argv) != 3:
+                return fail("Usage: oauth.py store-client CREDENTIALS")
+            return store_client(argv[2])
         if command == "access-token":
             if len(argv) != 4:
                 return fail("Usage: oauth.py access-token CREDENTIALS TOKEN")

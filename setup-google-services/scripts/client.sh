@@ -246,9 +246,7 @@ _google_get_url() {
     local token
     shift 2
     token="$(_google_access_token "$alias")" || return 1
-    curl -fsS --get "$url" \
-        -H "Authorization: Bearer ${token}" \
-        "$@"
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS --config - --get "$url" "$@"
 }
 
 ##- GET one JSON response into a private file, at most 50 MB; a failure names only Google's status and reason, never the response.
