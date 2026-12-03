@@ -25,10 +25,8 @@ The Bitwarden password vault and the LifeOS document vault are distinct. LifeOS 
 
 This pair owns the reusable-tool exploration only. The requested private planning sibling is separate; it contains no password records, exports or secret-bearing data and is not linked from this public repository. Both cleanup planning workstreams are parked. A later implementation agent/thread may take up scoped tooling work only when the user resumes it; no personal details or private context are imported here.
 
-## Relationship to the selected runtime-credentials spike
-The [Bitwarden runtime-credentials spike](bitwarden-capabilities.md) records the selected Secrets Manager Free plus official `bws` scope for service credentials. This inspection work concerns the Password Manager vault and does not extend, delay or change that decision. It does not make `bw` or the official password-vault MCP a dependency of the `bws` integration.
-
-The generic relationship is credential-handling discipline and optional interface reuse. Do not copy real vault material into the service-credential plan, move personal vault items into Secrets Manager as cleanup, or treat runtime integration approval as inspection/export/mutation approval. No private LifeOS links or filesystem paths belong in this public record.
+## Relationship to the service-credentials spike
+The [service-credentials spike](bitwarden-capabilities.md) stores agent keys in each machine's OS credential store, with Infisical for sync. It does not use the Password Manager vault, so this inspection work neither depends on it nor changes it.
 
 ## Architecture hypothesis
 The proposed flow is: selected official vault source → trusted local reader/comparator → validated allowlisted findings → optional model explanation or human review. Raw responses, private manifests and recovery material remain inside the local private processing boundary. There is no raw-output fallback on unsupported data or failure.
@@ -75,4 +73,4 @@ The hypothesis needs an offline synthetic test corpus and a native/UI feasibilit
 Leak tests should locally check secret markers and known encodings/hashes across every model-visible output, protocol frame, exception/log path and preview; report only test status. Positive fixtures must show useful safe findings, not just suppress everything. Offline success does not establish real account permissions, native prompt isolation, full vault coverage, recovery or a boundary against unrestricted same-user shell access. Trusted code and its execution permissions remain part of the design.
 
 ## Non-goals and current state
-This is parked exploratory architecture and ownership planning. It selects no implementation language, new executable/skill name or MCP registration. No code, fixtures, vault reads, exports, passwords/tokens, installation, client changes, mutations, commits or pushes were performed. No actual cleanup target, item-level plan or vault data is present here or in the LifeOS planning sibling. Secrets Manager runtime delivery remains the separate selected workstream, unchanged by this capture.
+This is parked exploratory architecture and ownership planning. It selects no implementation language, new executable/skill name or MCP registration. No code, fixtures, vault reads, exports, passwords/tokens, installation, client changes, mutations, commits or pushes were performed. No actual cleanup target, item-level plan or vault data is present here or in the LifeOS planning sibling. Service-credential storage is a separate workstream that does not use the Password Manager vault.
