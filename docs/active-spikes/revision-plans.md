@@ -17,3 +17,6 @@ Version-1 plans contain exact source/target text and hashes, Unicode-code-point 
 No fuzzy move detection or rich-text AST. Google Docs refuses pending text suggestions and native-object crossings. Inserted text inherits host formatting. Offline verification does not certify native display or a generalized human-editing model. Keep candidate skills out of client discovery until reviewed.
 
 [Work and checks](revision-plans.todo.md).
+
+## Comment thread operations
+The service adapter owns exact-thread reads, replies and resolve/reopen actions. These consume explicit document/comment IDs and preserve native reply history; they are separate from text revision plans and do not accept suggestions. Preview fingerprints and rechecks detect observed drift, with an explicit remaining race because Drive comment writes have no atomic Docs revision guard. Native anchoring of newly created comments is outside this capability.

@@ -21,3 +21,6 @@ Human review approved deletion-before-addition presentation in the disposable na
 
 ## Ongoing review live check, December 3
 Applied one replacement in a clean paragraph before five paragraphs carrying existing suggestions. Existing suggested paragraph text, styles and IDs survived exactly despite shifted native indices. Both new-suggestion projections and document/named styles matched; deletion-first inline order was verified. An overlapping edit was refused before writing. Comment-thread history was omitted from the read response and is not claimed verified. Temporary fixtures were cleaned after independent readback; no human manuscript was used.
+
+## Comment-thread extension
+Added exact-thread read, reply, resolve and reopen commands after the user expanded scope before closure. Fingerprinted previews, a fresh pre-dispatch thread check, paginated history and independent readback protect the selected operation. No atomic server-side comment revision guard is claimed. The disposable live lifecycle preserved all four reply/action entries and ended resolved. Native text anchoring remains unsupported.

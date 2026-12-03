@@ -900,9 +900,25 @@ def command_revision_plan(args):
     return revision_plan.command(args, globals())
 
 
+def command_comment_thread(args):
+    import comment_threads
+    return comment_threads.command(args, globals())
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Read Google Docs and perform one exact, revision-guarded replacement.")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    for name in ('comment-thread', 'comment-reply', 'comment-resolve', 'comment-reopen'):
+        sub = subparsers.add_parser(name, help='Read or preview an action on one exact comment thread')
+        sub.add_argument('--document-id', required=True)
+        sub.add_argument('--comment-id', required=True)
+        if name != 'comment-thread':
+            group = sub.add_mutually_exclusive_group(required=name == 'comment-reply')
+            group.add_argument('--body')
+            group.add_argument('--body-file')
+            sub.add_argument('--expect')
+            sub.add_argument('--execute', action='store_true')
+        sub.set_defaults(func=command_comment_thread)
     revision_parser = subparsers.add_parser("revision-plan", help="Preview/apply explicit text edits as native suggestions; no comparison logic")
     revision_parser.add_argument("--document-id", required=True)
     revision_parser.add_argument("--tab-id", required=True)
