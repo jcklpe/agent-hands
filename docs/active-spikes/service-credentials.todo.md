@@ -38,6 +38,7 @@ None.
 ## Live setup — exact scope required
 - [x] 2026-12-03: with the user's approval, installed the official CLI through Homebrew, configured the user's project and signed in this Mac.
 - [x] 2026-12-03: with the user's approval, wrote, read back and deleted a synthetic key in Infisical, then moved the `ut` Canvas token: the user typed it into the dialog, a value comparison with `.env` matched, its `.env` line was removed, and `check` and `whoami` passed.
+- [x] 2026-12-03: with the user's approval, moved the Trello, Odoo, Slack and Eventbrite keys with `migrate`. Each read back from Infisical, its `.env` lines were removed, and one read-only call per service passed (Trello boards, Odoo projects, Slack and Eventbrite identity). `sync` then confirmed every key is in this Mac's backup.
 - [ ] Before migrating another real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
 
 ## Done
