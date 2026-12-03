@@ -12,7 +12,7 @@ reviewed: 2026-12-03
 - **Several machines.** The user runs Agent Hands on macOS, Linux and Windows. Setting up another machine should not mean copying keys by hand.
 - **Easy setup for other people.** Someone who pulls down Agent Hands should be able to set up their tools without opening provider pages, copying keys and pasting them into text files. Where a provider offers a browser login, setup uses it. Where a key has to be copied once from a provider's page, setup takes it in a hidden prompt and stores it directly.
 - **Open source is a firm requirement.** Every required component must be under an OSI-approved license. Source-available licenses do not qualify.
-- **Agents run the commands, not the human.** Setup prompts and logins happen in native dialogs or the browser, never as a human terminal session. No key is pasted into chat, passed as a tool argument or written to tracked config.
+- **Agents run the commands, not the human.** Setup prompts and logins happen in the browser, a native dialog, or a separate prompt window whose input the agent cannot read. The human never types into the agent's own terminal. No key is pasted into chat, passed as a tool argument or written to tracked config.
 - **A free account is acceptable.** Users are expected to create a free Infisical account or run their own server. Someone who does not can still use the `keyring` backup on its own.
 
 Today each provider keeps its credentials in plain files under `~/.agent-hands/<provider>/config/`: `.env` files with API keys, and for Google, OAuth client and token JSON files. This work replaces that storage; it does not change provider behavior.
@@ -22,14 +22,20 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 | --- | --- | --- |
 | Lookup | One small Agent Hands function that provider scripts call by name, such as `canvas` / `api_token`, in place of reading `.env` files | Non-secret settings (account aliases, base URLs, defaults) stay in local config. |
 | Primary store | Infisical | Each machine logs in once through the browser with the user's own account (`infisical login`); there are no per-machine identities. Keys are read from one shared project that the user can edit on the web. |
-| Backup store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and the Secret Service on Linux (GNOME Keyring or KWallet). A headless Linux machine with no Secret Service needs a chosen fallback. |
-| Setup | One guided setup command per provider | Browser login where the provider supports it; otherwise a hidden prompt. It writes to Infisical, or to `keyring` when Infisical is not configured. |
+| Backup store | Python `keyring` (MIT) | macOS Keychain, Windows Credential Manager, and GNOME Keyring on Linux. Agent Hands targets desktop machines; a Linux machine with no Secret Service running is unsupported for the backup, and the lookup says so rather than falling back to a file. |
+| Setup | One guided setup command per provider | Browser login where the provider supports it. Otherwise, with Infisical configured, setup opens the provider's key page and the matching Infisical page, and the human pastes the key into Infisical. Without Infisical, setup asks for the key in a hidden prompt and writes it to `keyring`. |
 
 ## How the backup works
 - **No Infisical configured:** the lookup reads and writes `keyring` only.
 - **Infisical configured and reachable:** the lookup reads from Infisical and saves a copy in `keyring`.
 - **Infisical unreachable:** the lookup uses the saved `keyring` copy and reports that it did, so a stale key is visible rather than silent.
 - **Infisical answers that a key no longer exists:** the lookup deletes the saved copy and fails. A key removed in Infisical stops working on every machine at its next successful lookup.
+
+## Hidden key prompt
+Used only when Infisical is not configured. The agent gets back only `saved` or `cancelled`, never the value.
+- **macOS:** a built-in dialog with hidden input.
+- **Windows:** the PowerShell credential box.
+- **Linux:** a small text prompt in a new GNOME Terminal window that setup opens. The agent did not start that terminal session and cannot read what is typed into it. Desktop dialog tools such as `zenity` vary too much between installs to rely on.
 
 Provider scripts never learn which store answered. A later MCP interface can use the same lookup without returning secrets to the model.
 
