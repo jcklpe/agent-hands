@@ -284,5 +284,113 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o077, 0)
 
 
+class StatefulInfisical:
+    """A fake CLI holding secrets in memory; set reads the value from the @file the real CLI would read."""
+
+    def __init__(self, values=None, fail_set=None, lose_writes=False):
+        self.values = dict(values or {})
+        self.fail_set = fail_set
+        self.lose_writes = lose_writes
+        self.calls = []
+        self.files_seen = []
+
+    def __call__(self, command, **kwargs):
+        self.calls.append(command)
+        if command[1:3] == ["secrets", "get"]:
+            name = command[3]
+            value = self.values.get(name, "*not found*")
+            return subprocess.CompletedProcess(command, 0, json.dumps([{"secretKey": name, "secretValue": value}]), "")
+        if command[1:3] == ["secrets", "set"]:
+            if self.fail_set:
+                return subprocess.CompletedProcess(command, 1, "", self.fail_set)
+            name, _, reference = command[3].partition("=@")
+            path = Path(reference)
+            self.files_seen.append((path, path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777))
+            if not self.lose_writes:
+                self.values[name] = path.read_text(encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, "masked table", "")
+        raise AssertionError(command)
+
+
+class SaveTests(unittest.TestCase):
+    def infisical_store(self, cli, keyring_values=None, broken=False):
+        backend = FakeKeyring(keyring_values, broken)
+        inf = Infisical(SETTINGS, executable="/fake/infisical", runner=cli)
+        return Store({"infisical": SETTINGS}, infisical=inf, keyring_store=Keyring(backend)), backend
+
+    def test_save_to_infisical_through_a_private_file_and_back_up(self):
+        cli = StatefulInfisical()
+        s, backend = self.infisical_store(cli)
+        self.assertEqual(s.save("TOKEN", MARKER), [])
+        self.assertEqual(cli.values["TOKEN"], MARKER)
+        self.assertEqual(backend.values[("agent-hands", "TOKEN")], MARKER)
+        path, file_mode, dir_mode = cli.files_seen[0]
+        self.assertEqual((file_mode, dir_mode), (0o600, 0o700))
+        self.assertFalse(path.exists())
+        self.assertFalse(path.parent.exists())
+        for command in cli.calls:
+            self.assertNotIn(MARKER, " ".join(command))
+        self.assertIn("proj-synthetic", cli.calls[0])
+
+    def test_value_is_written_exactly(self):
+        cli = StatefulInfisical()
+        s, _ = self.infisical_store(cli)
+        tricky = "a=b @c \'quote\" #x\n"
+        s.save("TOKEN", tricky)
+        self.assertEqual(cli.values["TOKEN"], tricky)
+
+    def test_failed_write_changes_neither_store(self):
+        cli = StatefulInfisical({"TOKEN": "old"}, fail_set="server error")
+        s, backend = self.infisical_store(cli, {("agent-hands", "TOKEN"): "old"})
+        with self.assertRaises(CredentialError) as caught:
+            s.save("TOKEN", MARKER)
+        self.assertEqual(caught.exception.kind, "infisical_write_failed")
+        self.assertEqual(backend.values[("agent-hands", "TOKEN")], "old")
+        self.assertFalse(cli.files_seen)
+
+    def test_login_required_on_write(self):
+        s, _ = self.infisical_store(StatefulInfisical(fail_set="please login"))
+        with self.assertRaises(CredentialError) as caught:
+            s.save("TOKEN", MARKER)
+        self.assertEqual(caught.exception.kind, "infisical_login_required")
+
+    def test_write_that_does_not_read_back_is_unverified(self):
+        s, backend = self.infisical_store(StatefulInfisical(lose_writes=True))
+        with self.assertRaises(CredentialError) as caught:
+            s.save("TOKEN", MARKER)
+        self.assertEqual(caught.exception.kind, "save_unverified")
+        self.assertEqual(backend.values, {})
+
+    def test_timeout_is_uncertain_and_cleans_up(self):
+        seen = []
+
+        def slow(command, **kwargs):
+            seen.append(Path(command[3].partition("=@")[2]))
+            raise subprocess.TimeoutExpired("infisical", 30)
+
+        s, _ = self.infisical_store(slow)
+        with self.assertRaises(CredentialError) as caught:
+            s.save("TOKEN", MARKER)
+        self.assertEqual(caught.exception.kind, "infisical_write_uncertain")
+        self.assertFalse(seen[0].parent.exists())
+
+    def test_broken_backup_is_a_notice_not_a_failure(self):
+        cli = StatefulInfisical()
+        s, _ = self.infisical_store(cli, broken=True)
+        notices = s.save("TOKEN", MARKER)
+        self.assertEqual(cli.values["TOKEN"], MARKER)
+        self.assertIn("No backup copy saved", notices[0])
+
+    def test_keyring_only_save(self):
+        s, backend = store()
+        self.assertEqual(s.save("TOKEN", MARKER), [])
+        self.assertEqual(backend.values[("agent-hands", "TOKEN")], MARKER)
+
+    def test_empty_value_refused(self):
+        s, _ = store()
+        with self.assertRaises(CredentialError):
+            s.save("TOKEN", "")
+
+
 if __name__ == "__main__":
     unittest.main()

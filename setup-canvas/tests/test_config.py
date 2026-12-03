@@ -179,8 +179,8 @@ class ConfigurationTest(unittest.TestCase):
 
 
 class FakeResult:
-    def __init__(self, value, notices=()):
-        self.value, self.notices = value, list(notices)
+    def __init__(self, value, notices=(), source="infisical"):
+        self.value, self.notices, self.source = value, list(notices), source if value is not None else "missing"
 
 
 class CredentialStoreTest(unittest.TestCase):
@@ -254,15 +254,6 @@ class CredentialStoreTest(unittest.TestCase):
         with self.assertRaises(support.CanvasError) as raised:
             support.token_for(support.account("example"))
         self.assertEqual(raised.exception.kind, "token_missing")
-
-    def test_renewal_refuses_a_store_backed_token(self):
-        import canvas_tokens
-        (self.root / ".env").write_text("CANVAS_OTHER=1\n")
-        (self.root / ".env").chmod(0o600)
-        (self.root / "canvas-accounts.json").chmod(0o600)
-        with self.assertRaises(support.CanvasError) as raised:
-            canvas_tokens.local_inputs(support.account("example"))
-        self.assertEqual(raised.exception.kind, "config_invalid")
 
 
 if __name__ == "__main__":

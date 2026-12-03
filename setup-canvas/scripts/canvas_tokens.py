@@ -100,16 +100,30 @@ def locked(acct):
         os.close(fd)
 
 
+ENV_FILE = "env file"
+CREDENTIALS_STORE = "credentials store"
+
+
 def local_inputs(acct):
+    """The env file, the accounts file, where the token is kept, and that holder's current bytes for change detection."""
     if acct.token_env in os.environ:
         raise auth.CanvasError("config_invalid", "Renewal cannot persist a token overridden by an exported environment variable")
     if sum(a.token_env == acct.token_env for a in auth.load_accounts()) != 1:
         raise auth.CanvasError("config_invalid", "Renewal requires a token variable used by exactly one account")
-    env, config = private_read(auth.env_path()), private_read(auth.accounts_path())
+    path = auth.env_path()
+    env = private_read(path) if path.exists() or path.is_symlink() else b""
+    config = private_read(auth.accounts_path())
     matches = re.findall(rb"(?m)^\s*(?:export\s+)?" + re.escape(acct.token_env.encode()) + rb"\s*=.*$", env)
-    if len(matches) != 1:
+    if len(matches) == 1:
+        return env, config, ENV_FILE, env
+    if matches:
         raise auth.CanvasError("config_invalid", "Renewal needs exactly one token assignment in the private env file")
-    return env, config
+    value, source = auth.stored_lookup(acct.token_env)
+    if value is None:
+        raise auth.CanvasError("config_invalid", "Renewal needs the token in the private env file or the credentials store")
+    if source == "keyring-backup":
+        raise auth.CanvasError("credentials_unavailable", "Renewal needs Infisical to answer; only this machine's backup copy of the token was available")
+    return env, config, CREDENTIALS_STORE, value.encode("utf-8")
 
 
 def replace_token(env, key, token):
@@ -133,10 +147,13 @@ def make_plan(client, lifetime=90, before=14, enable=False, now=None):
     if type(lifetime) is not int or type(before) is not int or not 2 <= lifetime <= 90 or not 1 <= before < lifetime:
         raise auth.CanvasError("config_invalid", "Renewal needs a 2–90 day lifetime and a positive shorter renewal window")
     acct = client.account
-    env, config = local_inputs(acct)
-    assignment = re.search(rb"(?m)^\s*(?:export\s+)?" + re.escape(acct.token_env.encode()) + rb"\s*=(.*)$", env)[1].strip().decode("utf-8")
-    if assignment[:1] in ("'", '"') and assignment[-1:] == assignment[:1]:
-        assignment = assignment[1:-1]
+    env, config, holder, snapshot = local_inputs(acct)
+    if holder == ENV_FILE:
+        assignment = re.search(rb"(?m)^\s*(?:export\s+)?" + re.escape(acct.token_env.encode()) + rb"\s*=(.*)$", env)[1].strip().decode("utf-8")
+        if assignment[:1] in ("'", '"') and assignment[-1:] == assignment[:1]:
+            assignment = assignment[1:-1]
+    else:
+        assignment = snapshot.decode("utf-8")
     if not assignment.isascii() or not hmac.compare_digest(assignment, client._token):
         raise auth.CanvasError("preview_changed", "The token assignment changed after the client loaded its credential")
     current = auth.current_token_record(client)
@@ -150,11 +167,11 @@ def make_plan(client, lifetime=90, before=14, enable=False, now=None):
     plan = {"mode": "preview", "account": acct.alias, "origin": acct.base_url, "user_id": acct.user_id,
             "current_token_id": auth.id_string(current.get("id")), "current_expires_at": old_expiry.isoformat(),
             "replacement_purpose": purpose, "requested_expires_at": requested.isoformat(), "scopes_preserved": current_scopes,
-            "automatic_renewal": policy, "old_token": "retained until its existing expiry", "password_manager": "not updated",
+            "automatic_renewal": policy, "old_token": "retained until its existing expiry", "password_manager": "not updated", "token_saved_in": holder,
             "writes_sent": 0}
-    fingerprint = {**plan, "env_digest": digest(env), "config_digest": digest(config)}
+    fingerprint = {**plan, "env_digest": digest(snapshot), "config_digest": digest(config)}
     plan["preview_hash"] = digest(encoded(fingerprint))
-    return plan, env, config
+    return plan, snapshot, config
 
 
 def recover(client, before=14, now=None):
@@ -174,14 +191,24 @@ def recover(client, before=14, now=None):
         raise auth.CanvasError("renewal_uncertain", "The replacement credential did not pass identity, scope, state and expiration checks")
     if expiry > instant(saved["requested_expires_at"]) + dt.timedelta(seconds=1):
         raise auth.CanvasError("renewal_uncertain", "Canvas returned a longer expiration than requested")
-    env, config = local_inputs(acct)
-    if digest(env) not in {saved["env_before"], saved.get("env_after")} or digest(config) not in {saved["config_before"], saved.get("config_after")}:
+    env, config, holder, snapshot = local_inputs(acct)
+    if holder != saved.get("holder", ENV_FILE):
+        raise auth.CanvasError("renewal_uncertain", "The token moved between the env file and the credentials store during renewal; the replacement is preserved in the private pending file")
+    if digest(snapshot) not in {saved["env_before"], saved.get("env_after")} or digest(config) not in {saved["config_before"], saved.get("config_after")}:
         raise auth.CanvasError("renewal_uncertain", "Local configuration changed during renewal; the replacement is preserved in the private pending file")
-    next_env = replace_token(env, acct.token_env, saved["replacement_token"])
+    if holder == ENV_FILE:
+        next_env = replace_token(env, acct.token_env, saved["replacement_token"])
+        after = digest(next_env)
+    else:
+        replace_token(b"", acct.token_env, saved["replacement_token"])
+        after = digest(saved["replacement_token"].encode("utf-8"))
     next_config = updated_config(config, acct, record["expires_at"], saved["policy"])
-    saved.update(env_after=digest(next_env), config_after=digest(next_config))
+    saved.update(env_after=after, config_after=digest(next_config))
     atomic(pending, encoded(saved))
-    atomic(auth.env_path(), next_env)
+    if holder == ENV_FILE:
+        atomic(auth.env_path(), next_env)
+    else:
+        auth.save_stored_credential(acct.token_env, saved["replacement_token"])
     atomic(auth.accounts_path(), next_config)
     auth.load_env()
     client.account = auth.account(acct.alias)
@@ -203,7 +230,7 @@ def execute(client, expected, lifetime=90, before=14, enable=False, now=None):
             raise auth.CanvasError("preview_changed", "Token renewal requires the current reviewed preview hash")
         saved = {"alias": client.account.alias, "origin": client.origin, "user_id": client.account.user_id,
                  "old_id": plan["current_token_id"], "purpose": plan["replacement_purpose"], "requested_expires_at": plan["requested_expires_at"],
-                 "scopes": plan["scopes_preserved"], "policy": plan["automatic_renewal"], "env_before": digest(env), "config_before": digest(config)}
+                 "scopes": plan["scopes_preserved"], "policy": plan["automatic_renewal"], "holder": plan["token_saved_in"], "env_before": digest(env), "config_before": digest(config)}
         atomic(pending, encoded(saved))
         data = {"token[purpose]": saved["purpose"], "token[expires_at]": saved["requested_expires_at"]}
         if saved["scopes"]:

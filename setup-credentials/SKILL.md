@@ -38,6 +38,8 @@ Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, match
 - **Infisical needs a login:** fails as `infisical_login_required` unless a saved copy exists; run `login`.
 - **Infisical answers that the key does not exist:** deletes the saved copy and reports `missing`.
 
+Provider code that produces a new value itself, such as a renewed token, saves it with `Store.save`. With Infisical, the value is passed to the CLI as `NAME=@file` through an owner-only temporary file that is removed afterwards, the CLI's output is discarded, the value is read back before it counts as saved, and the backup copy is refreshed. Without Infisical it goes to the OS credential store. A write that times out is reported as `infisical_write_uncertain`. Keys a person types still go to Infisical's own page or the hidden prompt.
+
 Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden by `AGENT_HANDS_CREDENTIALS_CONFIG`. They hold only non-secret values: the Infisical project ID, environment, folder path, domain and the Linux terminal prefix. Infisical's own login session is kept by its CLI.
 
 ## Adding a key
@@ -45,4 +47,4 @@ Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden b
 - **Without Infisical:** run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. Only the outcome comes back to the agent.
 
 ## Limits
-Canvas reads an account's token from this store when the environment and its `.env` lack it; other providers still use their own `.env` files until each is migrated. Writing to Infisical from Agent Hands, needed for Google refresh tokens, is not built yet. Infisical reads, login and not-found handling have been checked against a real account with CLI 0.45.17; the other cases are tested against a fake CLI. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.
+Canvas reads an account's token from this store when the environment and its `.env` lack it; other providers still use their own `.env` files until each is migrated. Writing to Infisical is tested against a fake CLI only. Infisical reads, login and not-found handling have been checked against a real account with CLI 0.45.17; the other cases are tested against a fake CLI. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.

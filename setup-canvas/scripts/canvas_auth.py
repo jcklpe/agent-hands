@@ -271,27 +271,53 @@ CREDENTIALS_SCRIPTS = SETUP_DIR.parent / "setup-credentials" / "scripts"
 _stored = {}
 
 
-def stored_credential(name):
-    """The token from the shared credentials store (Infisical, then this machine's backup), or None when the store is absent or holds nothing."""
-    if name in _stored:
-        return _stored[name]
+def credentials_core():
+    """The shared credentials module from the sibling setup-credentials skill, or None when it is not installed."""
     if not (CREDENTIALS_SCRIPTS / "credentials_core.py").is_file():
         return None
     if str(CREDENTIALS_SCRIPTS) not in sys.path:
         sys.path.append(str(CREDENTIALS_SCRIPTS))
-    import credentials_core  # noqa: PLC0415
+    import credentials_core as core  # noqa: PLC0415
+    return core
+
+
+def stored_lookup(name):
+    """A fresh lookup in the shared credentials store as (value, source), or (None, None) when the store is absent or unusable without Infisical."""
+    core = credentials_core()
+    if core is None:
+        return None, None
     store = None
     try:
-        store = credentials_core.Store()
+        store = core.Store()
         result = store.lookup(name)
-    except credentials_core.CredentialError as error:
+    except core.CredentialError as error:
         if error.kind == "keyring_unavailable" and (store is None or not store.infisical):
-            return None  # no Infisical and no usable OS store: behave as before the store existed
+            return None, None  # no Infisical and no usable OS store: behave as before the store existed
         raise CanvasError("credentials_unavailable", f"{name} could not be read from the credentials store ({error.kind}): {error}") from None
     for notice in result.notices:
         print(f"WARNING: credentials store: {notice}", file=sys.stderr)
-    _stored[name] = result.value
-    return result.value
+    return result.value, result.source
+
+
+def stored_credential(name):
+    """The token from the shared credentials store (Infisical, then this machine's backup), or None when the store is absent or holds nothing."""
+    if name not in _stored:
+        _stored[name] = stored_lookup(name)[0]
+    return _stored[name]
+
+
+def save_stored_credential(name, value):
+    """Save a renewed token to the shared credentials store and read it back; notices are warnings only."""
+    core = credentials_core()
+    if core is None:
+        raise CanvasError("credentials_unavailable", "The setup-credentials skill is not installed beside setup-canvas")
+    try:
+        notices = core.Store().save(name, value)
+    except core.CredentialError as error:
+        raise CanvasError("credentials_unavailable", f"{name} could not be saved to the credentials store ({error.kind}): {error}") from None
+    for notice in notices:
+        print(f"WARNING: credentials store: {notice}", file=sys.stderr)
+    _stored.pop(name, None)
 
 
 def token_for(acct):

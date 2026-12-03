@@ -4,11 +4,13 @@ Values never leave this module except as return values to trusted provider code 
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -115,6 +117,38 @@ class Infisical:
                 return value
         return None
 
+    def set(self, name: str, value: str) -> None:
+        """Create or replace a shared secret. The value reaches the CLI through a private file, never an argument, and the CLI's output is discarded."""
+        if not self.executable:
+            raise CredentialError("infisical_unavailable", "The infisical CLI is not installed")
+        directory = tempfile.mkdtemp(prefix="agent-hands-credential-")
+        holder = os.path.join(directory, "value")
+        try:
+            os.chmod(directory, 0o700)
+            descriptor = os.open(holder, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+                stream.write(value)
+            command = [self.executable, "secrets", "set", f"{name}=@{holder}", "--silent", "--type", "shared",
+                       "--projectId", self.settings["project_id"], "--env", self.settings["environment"], "--path", self.settings["path"]]
+            env = dict(os.environ, INFISICAL_DISABLE_UPDATE_CHECK="true")
+            try:
+                done = self.runner(command, capture_output=True, text=True, timeout=INFISICAL_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                raise CredentialError("infisical_write_uncertain", "Infisical did not answer in time; the key may or may not have been saved") from None
+            except OSError:
+                raise CredentialError("infisical_unavailable", "The infisical CLI could not be started") from None
+        finally:
+            try:
+                os.unlink(holder)
+            except FileNotFoundError:
+                pass
+            os.rmdir(directory)
+        if done.returncode != 0:
+            text = (done.stderr or "").lower()
+            if "login" in text or "unauthor" in text or "authenticat" in text:
+                raise CredentialError("infisical_login_required", "Infisical needs a login on this machine (run the login command)")
+            raise CredentialError("infisical_write_failed", f"The infisical CLI could not save the key (exit status {done.returncode})")
+
 
 class Keyring:
     """The OS credential store through the keyring library, imported only when used."""
@@ -203,6 +237,25 @@ class Store:
         if value is None:
             raise CredentialError(reason.kind, f"{reason}, and no saved copy exists on this machine")
         return Result(name, value, "keyring-backup", [f"{reason}; used the saved copy on this machine, which may be out of date"])
+
+    def save(self, name: str, value: str) -> list[str]:
+        """Save a value a program produced, such as a renewed token, to the primary store and read it back. Keys a person types go to Infisical's own page or the hidden prompt instead."""
+        check_name(name)
+        if not value:
+            raise CredentialError("empty_value", "An empty value was not saved")
+        if not self.infisical:
+            self.keyring.set(name, value)
+            if not hmac.compare_digest(self.keyring.get(name) or "", value):
+                raise CredentialError("save_unverified", "The OS credential store did not return the saved value")
+            return []
+        self.infisical.set(name, value)
+        if not hmac.compare_digest(self.infisical.get(name) or "", value):
+            raise CredentialError("save_unverified", "Infisical did not return the saved value")
+        try:
+            self.keyring.set(name, value)
+        except CredentialError as error:
+            return [f"No backup copy saved: {error}"]
+        return []
 
     def save_local(self, name: str, value: str) -> None:
         check_name(name)

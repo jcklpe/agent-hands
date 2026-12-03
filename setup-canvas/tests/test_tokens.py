@@ -264,5 +264,112 @@ class RenewalTest(unittest.TestCase):
         self.assert_kind("config_insecure", self.plan)
 
 
+class StoreRenewalTest(RenewalTest):
+    """The same renewal when the token lives in the shared credentials store instead of the env file."""
+
+    def setUp(self):
+        self.store = {"CANVAS_TOKEN_EXAMPLE": TOKEN}
+        self.source = "infisical"
+        self.fail_save = False
+        lookup = patch.object(auth, "stored_lookup", side_effect=lambda name: (self.store.get(name), self.source if name in self.store else "missing"))
+        save = patch.object(auth, "save_stored_credential", side_effect=self.save)
+        lookup.start()
+        save.start()
+        self.addCleanup(lookup.stop)
+        self.addCleanup(save.stop)
+        self.addCleanup(auth._stored.clear)
+        auth._stored.clear()
+        super().setUp()
+        self.env.write_text("# Keep this comment\nCANVAS_OTHER=preserved\n")
+        auth.load_env()
+        self.client = auth.Client(auth.account("example"), self.transport)
+
+    def save(self, name, value):
+        if self.fail_save:
+            raise auth.CanvasError("credentials_unavailable", "Synthetic store failure")
+        self.store[name] = value
+        auth._stored.pop(name, None)
+
+    def test_preview_is_read_only_and_execution_preserves_old_access_and_other_settings(self):
+        old_env = self.env.read_bytes()
+        plan = self.plan(enable=True)
+        self.assertEqual(plan["token_saved_in"], "credentials store")
+        result = self.execute(plan, enable=True)
+        self.assertEqual(result["token_id"], "43")
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], NEW_TOKEN)
+        self.assertEqual(self.env.read_bytes(), old_env)
+        self.assertEqual(auth.token_for(auth.account("example")), NEW_TOKEN)
+        self.assertEqual(auth.account("example").token_expires.isoformat(), result["expires_at"][:10])
+        self.assertNotIn(NEW_TOKEN, json.dumps(result))
+        self.assertFalse(renewal.state_path(self.client.account).exists())
+
+    def test_stale_file_hash_and_exported_override_block_before_mutation(self):
+        plan = self.plan()
+        self.store["CANVAS_TOKEN_EXAMPLE"] = TOKEN + "-edited"
+        auth._stored.clear()
+        self.assert_kind("preview_changed", lambda: self.execute(plan))
+        self.assertFalse(any(method == "POST" for method, _ in self.transport.sent))
+
+    def test_lost_creation_response_is_not_retried_and_old_credential_stays_usable(self):
+        self.transport.lose_create_response = True
+        self.assert_kind("renewal_uncertain", self.execute)
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], TOKEN)
+        self.assert_kind("renewal_uncertain", self.execute)
+        self.assertEqual(sum(method == "POST" for method, _ in self.transport.sent), 1)
+
+    def test_verified_replacement_can_resume_without_creating_another_token(self):
+        self.fail_save = True
+        self.assert_kind("renewal_uncertain", self.execute)
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], TOKEN)
+        self.assertIn(NEW_TOKEN, renewal.state_path(self.client.account).read_text())
+        self.fail_save = False
+        result = renewal.recover(self.client, now=NOW)
+        self.assertTrue(result["verified"])
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], NEW_TOKEN)
+        self.assertEqual(sum(method == "POST" for method, _ in self.transport.sent), 1)
+
+    def test_refusal_does_not_change_local_configuration_or_leave_uncertainty(self):
+        self.transport.deny_create = True
+        self.assert_kind("denied", self.execute)
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], TOKEN)
+        self.assertFalse(renewal.state_path(self.client.account).exists())
+
+    def test_crash_between_env_and_config_replacement_can_resume(self):
+        original = renewal.atomic
+        failed = False
+        def interrupted(path, value):
+            nonlocal failed
+            if path == self.config and not failed:
+                failed = True
+                raise OSError("Synthetic interruption")
+            return original(path, value)
+        with patch.object(renewal, "atomic", side_effect=interrupted):
+            self.assert_kind("renewal_uncertain", lambda: self.execute(self.plan(enable=True), enable=True))
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], NEW_TOKEN)
+        self.assertIsNone(auth.account("example").token_renewal)
+        result = renewal.recover(self.client, now=NOW)
+        self.assertTrue(result["verified"])
+        self.assertTrue(auth.account("example").token_renewal["enabled"])
+        self.assertEqual(sum(method == "POST" for method, _ in self.transport.sent), 1)
+
+    def test_backup_copy_alone_cannot_renew(self):
+        self.source = "keyring-backup"
+        self.assert_kind("credentials_unavailable", self.plan)
+        self.assertFalse(any(method == "POST" for method, _ in self.transport.sent))
+
+    def test_token_moving_to_the_env_file_mid_renewal_is_uncertain(self):
+        self.fail_save = True
+        self.assert_kind("renewal_uncertain", self.execute)
+        self.env.write_text(f"CANVAS_TOKEN_EXAMPLE={TOKEN}\n")
+        self.env.chmod(0o600)
+        self.fail_save = False
+        self.assert_kind("renewal_uncertain", lambda: renewal.recover(self.client, now=NOW))
+        self.assertEqual(self.store["CANVAS_TOKEN_EXAMPLE"], TOKEN)
+
+    def test_missing_everywhere_is_refused(self):
+        del self.store["CANVAS_TOKEN_EXAMPLE"]
+        self.assert_kind("config_invalid", self.plan)
+
+
 if __name__ == "__main__":
     unittest.main()
