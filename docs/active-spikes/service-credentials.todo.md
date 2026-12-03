@@ -39,6 +39,7 @@ None.
 - [x] 2026-12-03: with the user's approval, installed the official CLI through Homebrew, configured the user's project and signed in this Mac.
 - [x] 2026-12-03: with the user's approval, wrote, read back and deleted a synthetic key in Infisical, then moved the `ut` Canvas token: the user typed it into the dialog, a value comparison with `.env` matched, its `.env` line was removed, and `check` and `whoami` passed.
 - [x] 2026-12-03: with the user's approval, moved the Trello, Odoo, Slack and Eventbrite keys with `migrate`. Each read back from Infisical, its `.env` lines were removed, and one read-only call per service passed (Trello boards, Odoo projects, Slack and Eventbrite identity). `sync` then confirmed every key is in this Mac's backup.
+- [x] 2026-12-03: with the user's approval, moved all six Google refresh tokens (five accounts and the separate Groups grant) and saved the OAuth client as `GOOGLE_OAUTH_CLIENT_JSON`, keeping the local client file. Each token file now holds only its access token, expiry and `refresh_token_name`; a forced refresh from Infisical and a Google token-info check passed for all six.
 - [ ] Before migrating another real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
 
 ## Done
