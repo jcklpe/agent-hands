@@ -58,6 +58,11 @@ def parser():
             outcome = command.add_mutually_exclusive_group(required=True)
             outcome.add_argument("--landed", action="store_true")
             outcome.add_argument("--not-landed", action="store_true")
+    command = commands.add_parser("scheduler", help="read upcoming Canvas Scheduler bookings for this user or their group")
+    command.add_argument("alias")
+    command.add_argument("--course", type=canvas_id, required=True)
+    command.add_argument("--history-dir", type=Path)
+    command.add_argument("--json", action="store_true")
     from canvas_write import add_commands
     add_commands(commands,canvas_id)
     from canvas_smoke import add_commands as smoke_commands
@@ -202,6 +207,11 @@ def main(argv=None, transport=None, downloader=None, now=None, upload_sender=Non
             from canvas_feedback import feedback
             ids = [args.course]
             value = feedback(reader, args.course, args.assignment)
+        elif args.command == "scheduler":
+            from canvas_scheduler import scheduler
+            ids = [args.course]
+            value = scheduler(reader, args.course)
+            code = int(value["coverage"]["status"] != "complete")
         elif args.command == "download-file":
             ids = [args.course]
             meta = reader.object(f"/api/v1/courses/{args.course}/files/{args.file}")
@@ -224,11 +234,16 @@ def main(argv=None, transport=None, downloader=None, now=None, upload_sender=Non
             fields["coverage"] = [{"course_id": row["course_id"], "coverage": row["coverage"]} for row in value]
         elif args.command == "download-file":
             fields.update(target_ids=[args.file], counts={"bytes": value["bytes"]})
+        elif args.command == "scheduler":
+            fields.update(counts={"appointment_groups": len(value["appointment_groups"]), "bookings": value["coverage"]["bookings"]}, coverage=value["coverage"])
         elif args.command == "feedback":
             fields.update(target_ids=[args.assignment], counts={"comments": len(value["comments"]), "rubric_criteria": len(value["rubric"])}, coverage=value["coverage"])
         log_read(history, **fields)
         if args.command == "feedback" and not args.json:
             from canvas_feedback import render
+            value = render(value)
+        if args.command == "scheduler" and not args.json:
+            from canvas_scheduler import render
             value = render(value)
         emit(value, args.json)
         return code
