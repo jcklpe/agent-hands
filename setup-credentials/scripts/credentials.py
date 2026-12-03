@@ -71,6 +71,11 @@ def cmd_prompt(args) -> int:
     return emit({"status": outcome, "name": args.name}, 0 if outcome == "saved" else 1)
 
 
+def cmd_sync(_args) -> int:
+    report = Store().sync()
+    return emit({"status": "synced", **report, "note": "Names only. Keys deleted in Infisical leave this machine's backup at their next lookup."})
+
+
 def cmd_forget(args) -> int:
     Store().forget_local(args.name)
     return emit({"status": "forgotten", "name": args.name, "note": "Only this machine's saved copy was removed"})
@@ -118,7 +123,7 @@ def cmd_login(_args) -> int:
     done = subprocess.run([executable, "login", "--domain", settings.get("domain", DEFAULT_DOMAIN), "--silent"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
     if done.returncode != 0:
         return emit({"status": "login_failed", "exit_status": done.returncode, "next": "The browser sign-in did not finish; try again"}, 2)
-    return emit({"status": "logged_in", "domain": settings.get("domain", DEFAULT_DOMAIN)})
+    return emit({"status": "logged_in", "domain": settings.get("domain", DEFAULT_DOMAIN), "next": "Run sync to copy every key into this machine's backup"})
 
 
 def main(argv=None) -> int:
@@ -132,6 +137,7 @@ def main(argv=None) -> int:
     run.add_argument("command", nargs=argparse.REMAINDER)
     prompt = sub.add_parser("prompt", help="Ask the human for a key in a hidden prompt and save it on this machine")
     prompt.add_argument("name", type=check_name_arg)
+    sub.add_parser("sync", help="Copy every Infisical key into this machine's backup")
     forget = sub.add_parser("forget", help="Remove this machine's saved copy of a credential")
     forget.add_argument("name", type=check_name_arg)
     configure = sub.add_parser("configure", help="Preview or save the credentials settings")
@@ -149,7 +155,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command_name == "_terminal-prompt":
         return terminal_prompt_child(args.name, args.status_file)
-    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
+    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "sync": cmd_sync, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
     try:
         return handlers[args.command_name](args)
     except CredentialError as error:

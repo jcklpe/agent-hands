@@ -27,6 +27,8 @@ Run commands as `uv run --project setup-credentials --locked python setup-creden
 | `configure --project-id ID [--environment ENV] [--path PATH] [--domain URL]` | Previews the Infisical settings; add `--execute` to save. `--keyring-only` removes them. `--terminal PREFIX...` sets the Linux terminal app, for example `--terminal tabby run`. |
 | `login` | Signs this machine in to Infisical with the user's own account through the browser. |
 | `prompt NAME` | Asks the human for the key in a hidden prompt and saves it to Infisical when configured, otherwise on this machine. Returns `saved` or `cancelled`. |
+| `sync` | Copies every Infisical key into this machine's backup, so an outage does not strand keys this machine has never used. Run it after `login` and after adding keys elsewhere. Reports names only. |
+| `sync` | Copies every Infisical key into this machine's backup, so an outage does not strand keys this machine has never used. Run it after `login` and after adding keys elsewhere. Reports names only. |
 | `forget NAME` | Removes only this machine's saved copy. |
 
 Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, matching what each provider already reads.
@@ -37,6 +39,10 @@ Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, match
 - **Infisical unreachable or the CLI missing:** returns the saved copy as `keyring-backup` with a notice that it may be out of date. With no saved copy it fails as `infisical_unavailable`.
 - **Infisical needs a login:** fails as `infisical_login_required` unless a saved copy exists; run `login`.
 - **Infisical answers that the key does not exist:** deletes the saved copy and reports `missing`.
+
+The backup is the OS credential store through the `keyring` library (Keychain on macOS), never a plain-text file. A machine has a backup copy of a key once it has looked it up or run `sync`. If the Infisical account itself were lost, each machine's backup copies remain, and most providers can issue a new key.
+
+The backup is the OS credential store through the `keyring` library (Keychain on macOS), never a plain-text file. A machine has a backup copy of a key once it has looked it up or run `sync`. If the Infisical account itself were lost, each machine's backup copies remain, and most providers can issue a new key.
 
 Provider code that produces a new value itself, such as a renewed token, saves it with `Store.save`. With Infisical, the value is passed to the CLI as `NAME=@file` through an owner-only temporary file that is removed afterwards, the CLI's output is discarded, the value is read back before it counts as saved, and the backup copy is refreshed. Without Infisical it goes to the OS credential store. A write that times out is reported as `infisical_write_uncertain`.
 

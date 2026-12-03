@@ -30,6 +30,9 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 - **Infisical configured and reachable:** the lookup reads from Infisical and saves a copy in `keyring`.
 - **Infisical unreachable:** the lookup uses the saved `keyring` copy and reports that it did, so a stale key is visible rather than silent.
 - **Infisical answers that a key no longer exists:** the lookup deletes the saved copy and fails. A key removed in Infisical stops working on every machine at its next successful lookup.
+- **Filling the backup ahead of time:** `sync` copies every Infisical key into `keyring`, so a machine is covered during an outage even for keys it has not used yet. Run it after `login`.
+
+The backup is `keyring`, not a `.env` file: a plain-text file is readable by any process running as the user, including an agent's shell, while the OS store is encrypted and locked with the user's login. Losing the Infisical account is unlikely; if it happened, each machine's `keyring` copies remain and most providers can issue a new key.
 
 ## Hidden key prompt
 Saves the typed key to Infisical when it is configured, otherwise to `keyring`. The agent gets back only `saved` or `cancelled`, never the value.

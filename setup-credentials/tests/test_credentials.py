@@ -318,6 +318,42 @@ class StatefulInfisical:
         raise AssertionError(command)
 
 
+class SyncTests(unittest.TestCase):
+    def listing(self, rows, **failure):
+        runner = fake_runner(**failure) if failure else fake_runner(json.dumps(rows))
+        return Infisical(SETTINGS, executable="/fake/infisical", runner=runner)
+
+    def test_copies_new_and_changed_keys_and_skips_bad_names(self):
+        rows = [{"secretKey": "NEW_TOKEN", "secretValue": MARKER}, {"secretKey": "SAME", "secretValue": "same"},
+                {"secretKey": "CHANGED", "secretValue": MARKER + "2"}, {"secretKey": "lower-case", "secretValue": "x"}]
+        inf = self.listing(rows)
+        s, backend = store(inf, {("agent-hands", "SAME"): "same", ("agent-hands", "CHANGED"): "old"})
+        report = s.sync()
+        self.assertEqual(report, {"copied": ["CHANGED", "NEW_TOKEN"], "already_current": ["SAME"], "skipped_names": ["lower-case"]})
+        self.assertEqual(backend.values[("agent-hands", "NEW_TOKEN")], MARKER)
+        self.assertEqual(backend.values[("agent-hands", "CHANGED")], MARKER + "2")
+        self.assertNotIn(("agent-hands", "lower-case"), backend.values)
+        self.assertEqual(inf.runner.calls[0][1:4], ["secrets", "--output", "json"])
+
+    def test_unavailable_and_unconfigured(self):
+        s, _ = store(self.listing(None, returncode=1, stderr="Please login"))
+        with self.assertRaises(CredentialError) as caught:
+            s.sync()
+        self.assertEqual(caught.exception.kind, "infisical_login_required")
+        s, _ = store()
+        with self.assertRaises(CredentialError) as caught:
+            s.sync()
+        self.assertEqual(caught.exception.kind, "not_configured")
+
+    def test_cli_reports_names_only(self):
+        s, _ = store(self.listing([{"secretKey": "TOKEN", "secretValue": MARKER}]))
+        out = io.StringIO()
+        with mock.patch.object(credentials, "Store", return_value=s), redirect_stdout(out):
+            self.assertEqual(credentials.main(["sync"]), 0)
+        self.assertNotIn(MARKER, out.getvalue())
+        self.assertEqual(json.loads(out.getvalue())["copied"], ["TOKEN"])
+
+
 class SaveTests(unittest.TestCase):
     def infisical_store(self, cli, keyring_values=None, broken=False):
         backend = FakeKeyring(keyring_values, broken)

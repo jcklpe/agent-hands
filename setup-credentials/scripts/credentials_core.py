@@ -117,6 +117,34 @@ class Infisical:
                 return value
         return None
 
+    def list(self) -> dict[str, str]:
+        """Every shared secret in the configured folder, as name to value. Values stay in memory."""
+        if not self.executable:
+            raise CredentialError("infisical_unavailable", "The infisical CLI is not installed")
+        command = [self.executable, "secrets", "--output", "json", "--silent",
+                   "--projectId", self.settings["project_id"], "--env", self.settings["environment"], "--path", self.settings["path"]]
+        env = dict(os.environ, INFISICAL_DISABLE_UPDATE_CHECK="true")
+        try:
+            done = self.runner(command, capture_output=True, text=True, timeout=INFISICAL_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise CredentialError("infisical_unavailable", "Infisical did not answer in time") from None
+        except OSError:
+            raise CredentialError("infisical_unavailable", "The infisical CLI could not be started") from None
+        if done.returncode != 0:
+            text = (done.stderr or "").lower()
+            if "login" in text or "unauthor" in text or "authenticat" in text:
+                raise CredentialError("infisical_login_required", "Infisical needs a login on this machine (run the login command)")
+            raise CredentialError("infisical_unavailable", f"The infisical CLI failed with exit status {done.returncode}")
+        try:
+            rows = json.loads(done.stdout or "[]")
+        except json.JSONDecodeError:
+            raise CredentialError("infisical_unavailable", "The infisical CLI returned output that is not JSON") from None
+        if rows is None:
+            return {}
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and isinstance(row.get("secretKey"), str) and isinstance(row.get("secretValue"), str) for row in rows):
+            raise CredentialError("infisical_unavailable", "The infisical CLI returned an unexpected shape")
+        return {row["secretKey"]: row["secretValue"] for row in rows}
+
     def set(self, name: str, value: str) -> None:
         """Create or replace a shared secret. The value reaches the CLI through a private file, never an argument, and the CLI's output is discarded."""
         if not self.executable:
@@ -256,6 +284,24 @@ class Store:
         except CredentialError as error:
             return [f"No backup copy saved: {error}"]
         return []
+
+    def sync(self) -> dict:
+        """Copy every Infisical key with a valid name into this machine's backup, so an outage does not strand keys this machine has never used."""
+        if not self.infisical:
+            raise CredentialError("not_configured", "Infisical is not configured, so there is nothing to copy")
+        values = self.infisical.list()
+        report = {"copied": [], "already_current": [], "skipped_names": []}
+        for name in sorted(values):
+            value = values[name]
+            if not NAME_PATTERN.fullmatch(name) or not value:
+                report["skipped_names"].append(name)
+                continue
+            if self.keyring.get(name) == value:
+                report["already_current"].append(name)
+            else:
+                self.keyring.set(name, value)
+                report["copied"].append(name)
+        return report
 
     def forget_local(self, name: str) -> None:
         self.keyring.delete(check_name(name))
