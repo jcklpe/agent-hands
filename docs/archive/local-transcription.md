@@ -1,10 +1,12 @@
 ---
-attention: live
-status: implemented
+attention: historical
+status: closed
 implementation: first-path
-reviewed: 2026-11-26
+reviewed: 2026-12-03
 ---
 # Local transcription and model storage
+Historical record. Closed 2026-12-03. Stable slug: `local-transcription`. Current procedures live in [setup-transcription](../../setup-transcription/SKILL.md) and [transcribe-media](../../transcribe-media/SKILL.md).
+
 [Implementation and handoff tasks](local-transcription.todo.md). The user approved proceeding with the agreed design on 2026-11-26 and requested a handoff before implementation. Codex prepared these records; Claude took over the same day and built the first setup, transcription and cleanup path with short local validation. No full-length recording run, cloud upload or publication is part of this work. No private recordings or correspondence belong in this repository.
 
 ## Direction agreed in discussion

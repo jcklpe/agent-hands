@@ -1,10 +1,12 @@
 ---
-attention: live
-status: implemented
+attention: historical
+status: closed
 implementation: first-path
-reviewed: 2026-11-26
+reviewed: 2026-12-03
 ---
 # Local transcription implementation handoff
+Historical record. Closed 2026-12-03. Stable slug: `local-transcription`. Current procedures live in [setup-transcription](../../setup-transcription/SKILL.md) and [transcribe-media](../../transcribe-media/SKILL.md).
+
 [Agreed design and inspected sources](local-transcription.md). Slug: `local-transcription`. Receiving agent: the user intends to hand this work to Claude. Read repository AGENTS.md, declared policies and project workflow instructions before changing code. This is continuation of this workstream, not permission to operate on other agents' changes.
 
 ## Start here
@@ -62,8 +64,12 @@ None open.
 ## Later, outside first delivery
 Full private recording transcription; diarization; live recording; cloud backends; MCP exposure; broader hardware benchmarks. These are not prerequisites to a useful first tool.
 
-## Ready for human QA
-- Try the setup commands' previews and messages and say whether anything is unclear.
+## Setup review
+- [x] Review the setup commands' previews and messages.
+  - 2026-12-03: agents run these commands, not the user, so an agent did the review. `doctor` and previews of `engine`, `configure`, `runs` and `cleanup-runs` each returned structured JSON with a clear status and changed nothing; an unknown engine was refused with the supported list. No changes were needed.
+
+## Deferred
+Linux, WSL and native Windows engines, including the faster-whisper/CTranslate2 candidate for NVIDIA or CPU, are deferred while the user works only on macOS. The skill pages already state that only macOS on Apple silicon has an engine. If that work is needed, it starts as a new spike; none is open.
 
 ## Current state
-The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3 and with whisper.cpp 1.9.5. Both models are prepared locally; no transcript or audio is in the repository. whisper.cpp 1.9.5 is built, compared on the same excerpt, and is the default with large-v3-turbo. Open: the setup-experience review and every platform other than macOS on Apple silicon.
+The first setup → transcription → cleanup path works on an M1 Pro with MLX Whisper 0.4.3 and with whisper.cpp 1.9.5. Both models are prepared locally; no transcript or audio is in the repository. whisper.cpp 1.9.5 is built, compared on the same excerpt, and is the default with large-v3-turbo. The setup review is done and other platforms are deferred.
