@@ -3,10 +3,10 @@ set -eu
 GOOGLE_DOCS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${GOOGLE_DOCS_DIR}/../setup-google-services/scripts/client.sh"
 case "${1:---help}" in
-    -h|--help|help) printf '%s\n' 'docs read|replace-once|set-body|comments|comment|comment-thread|comment-reply|comment-resolve|comment-reopen|images|replace-images|revision-plan ALIAS DOC_URL_OR_ID [options]' 'Writes preview by default; --execute applies them. Use docs COMMAND --help for options.'; exit 0 ;;
+    -h|--help|help) printf '%s\n' 'docs read|replace-once|set-body|comments|comment|comment-anchor|comment-thread|comment-reply|comment-resolve|comment-reopen|images|replace-images|revision-plan ALIAS DOC_URL_OR_ID [options]' 'Writes preview by default; --execute applies them. Use docs COMMAND --help for options.'; exit 0 ;;
 esac
 subcommand="$1"; shift
-case "$subcommand" in read|replace-once|set-body|comments|comment|comment-thread|comment-reply|comment-resolve|comment-reopen|images|replace-images|revision-plan) ;; *) _google_error 'Unknown Docs command'; exit 1 ;; esac
+case "$subcommand" in read|replace-once|set-body|comments|comment|comment-anchor|comment-thread|comment-reply|comment-resolve|comment-reopen|images|replace-images|revision-plan) ;; *) _google_error 'Unknown Docs command'; exit 1 ;; esac
 if [ "${1:-}" = '--help' ]; then _google_python "$GOOGLE_DOCS_DIR" "$GOOGLE_DOCS_DIR/scripts/docs.py" "$subcommand" --help; exit; fi
 [ "$#" -ge 2 ] || { _google_error 'Expected ALIAS and DOC_URL_OR_ID'; exit 1; }
 alias="$1"; document="$2"; shift 2

@@ -798,7 +798,7 @@ def comment_scope_hint(message):
 
 
 def build_comment_payload(document, tab_ids, quote, body):
-    # Google Docs does not anchor API-created comments to a text range; the quote rides along as quotedFileContent and shows in the comment. Uniqueness is still required so the quote cannot point at the wrong passage.
+    # This Drive-backed command stores a quote without a native range. Use comment-anchor for a native Docs text anchor.
     if not body or not body.strip():
         raise ValueError("Comment body must not be empty")
     payload = {"content": body}
@@ -842,6 +842,11 @@ def command_comments(args):
     return 0
 
 
+def command_comment_anchor(args):
+    import anchored_comments
+    return anchored_comments.run(args, globals())
+
+
 def command_comment(args):
     document_id = document_id_from(args)
     body = text_argument(args.body, args.body_file, "Comment")
@@ -856,7 +861,7 @@ def command_comment(args):
     print("--- comment ---")
     print(body)
     print("--- end plan ---")
-    print("NOTE: Google Docs shows API comments with the quote but does not highlight it in the text.")
+    print("NOTE: This Drive-backed command does not highlight the quote. Use comment-anchor for a native text anchor.")
     if not args.execute:
         print("DRY RUN: no comment was posted. Re-run with --execute after approval.")
         return 0
@@ -971,6 +976,16 @@ def build_parser():
     comments_parser.add_argument("--document-id")
     comments_parser.set_defaults(func=command_comments)
 
+    anchor_parser = subparsers.add_parser("comment-anchor", help="Create a native comment on uniquely matched text; guarded preview and range readback")
+    anchor_parser.add_argument("--document-id", required=True)
+    anchor_parser.add_argument("--quote", required=True)
+    anchor_parser.add_argument("--tab-id", action="append", default=[])
+    anchor_body = anchor_parser.add_mutually_exclusive_group(required=True)
+    anchor_body.add_argument("--body")
+    anchor_body.add_argument("--body-file")
+    anchor_parser.add_argument("--expect")
+    anchor_parser.add_argument("--execute", action="store_true")
+    anchor_parser.set_defaults(func=command_comment_anchor)
     comment_parser = subparsers.add_parser("comment", help="Add one comment, optionally quoting uniquely occurring text; dry-run by default")
     comment_parser.add_argument("--document-id")
     comment_parser.add_argument("--quote", help="Exact document text the comment refers to; must occur once")
