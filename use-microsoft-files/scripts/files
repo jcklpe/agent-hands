@@ -3,6 +3,7 @@ set -eu
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPTS/../../setup-microsoft-services/scripts/client.sh"
 source "$SCRIPTS/operations.sh"
+source "$SCRIPTS/pages.sh"
 case "${1:---help}" in
     --help|-h|help) cat <<'HELP'
 files search ALIAS QUERY [--drive DRIVE_ID] [--json]
@@ -12,6 +13,8 @@ files download ALIAS ITEM_ID --out PATH [--drive DRIVE_ID] [--force]
 files upload ALIAS LOCAL_FILE --parent FOLDER_ID [--drive DRIVE_ID] [--name NAME] [--execute]
 files replace ALIAS ITEM_ID --file LOCAL_FILE [--drive DRIVE_ID] [--execute]
 files create-folder ALIAS --parent FOLDER_ID --name NAME [--drive DRIVE_ID] [--execute]
+files create-page-draft ALIAS --site SITE_ID --spec JSON [--expected-sha256 HASH --execute]
+files update-page-draft ALIAS --site SITE_ID --page PAGE_ID --spec JSON [--expected-sha256 HASH --execute]
 files children|permissions|versions ALIAS ITEM_ID --drive DRIVE_ID [--cursor TOKEN] [--limit 1..200]
 files ownership ALIAS ITEM_ID --drive DRIVE_ID
 files move ALIAS ITEM_ID --drive DRIVE_ID --parent FOLDER_ID [--name NAME]
@@ -30,5 +33,7 @@ case "$command" in
     search|meta|download|upload|replace) "_m365_files_$command" "$@" ;;
     resolve-link) _m365_files_resolve_link "$@" ;;
     create-folder) _m365_files_create_folder "$@" ;;
+    create-page-draft) _m365_files_create_page_draft create "$@" ;;
+    update-page-draft) _m365_files_create_page_draft update "$@" ;;
     *) _m365_error 'Unknown files command'; exit 1 ;;
 esac
