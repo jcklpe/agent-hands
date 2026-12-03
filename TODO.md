@@ -2,6 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
+- [Service credentials](docs/active-spikes/service-credentials.md): one credential lookup with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup, for macOS, Linux and Windows, built as [setup-credentials](setup-credentials/SKILL.md); [tasks](docs/active-spikes/service-credentials.todo.md).
 - [Revision plans](docs/active-spikes/revision-plans.md): bounded revision prototype and adapter verification; [tasks](docs/active-spikes/revision-plans.todo.md).
 
 ## Recently completed
@@ -60,7 +61,6 @@ Moved from configs on 2026-10-30. Stable filenames/slugs, recorded work and rema
 - [CLI tool provisioning](docs/scratch/agent-hands-cli-tool-provisioning.md): remaining selected-runtime installation gaps across Linux/WSL and native Windows, with configs installer observations preserved. Captured only; no implementation started.
 
 ## Credential scratch spikes
-- Service credentials across machines: selected a lookup layer with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup, for macOS, Linux and Windows. Implementation is not started. [Decision and scope](docs/scratch/service-credentials.md); [handoff](docs/scratch/service-credentials.todo.md).
 - Secret-safe vault inspection: parked reusable-tool exploration. Personal project planning is separate; password-vault contents and secret-bearing working data belong in neither this repository nor LifeOS documentation. No implementation, account access or follow-up scheduled. [Concept and ownership](docs/scratch/bitwarden-vault-inspection.md); [deferred exploration](docs/scratch/bitwarden-vault-inspection.todo.md).
 
 ## Imported service policies and history

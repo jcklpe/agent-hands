@@ -1,0 +1,48 @@
+---
+name: setup-credentials
+description: "Store and look up service credentials for Agent Hands providers: Infisical as the primary store shared by all of a user's machines, each machine's OS credential store as the backup, a hidden key prompt outside the agent's view, and a run wrapper that hands keys only to the provider's own process."
+---
+# Setup Credentials
+One lookup for the API keys and tokens that Agent Hands providers need, so that keys do not live in `.env` text files and a second machine does not need them copied by hand. Infisical is the primary store when it is configured. Each machine's OS credential store, through the Python `keyring` library, keeps a backup copy and is the only store for someone without an Infisical account. Design and decisions: [service credentials](../docs/active-spikes/service-credentials.md).
+
+No command prints a credential value. Agents work with names, sources and statuses only. Do not ask the human to paste a key into chat or a command argument.
+
+## Requirements
+Python 3.11+ and uv. The environment's only direct dependency is `keyring` (MIT). Infisical sync additionally needs the official `infisical` CLI on the PATH and a free Infisical account or self-hosted server.
+
+| Platform | OS credential store | Hidden key prompt | Status |
+| --- | --- | --- | --- |
+| macOS | Keychain | Built-in dialog | Keychain round-trip checked with a synthetic value; dialog not yet tried by a human |
+| Windows | Credential Manager | Windows PowerShell credential box | Untested |
+| Linux desktop | GNOME Keyring or KWallet | A new window of the user's terminal app | Untested. A machine with no Secret Service running is unsupported for the backup |
+
+Run commands as `uv run --project setup-credentials --locked python setup-credentials/scripts/credentials.py <command>` from the repository root. Output is JSON.
+
+## Commands
+| Command | What it does |
+| --- | --- |
+| `status` | Shows the mode (`infisical` or `keyring`), the settings file, whether the `infisical` CLI is installed, and the backup's backend. |
+| `check NAME...` | Reports for each name whether it was found and where: `infisical`, `keyring`, `keyring-backup` or `missing`. Exit 1 when any is missing. |
+| `run --name NAME [--name NAME...] -- COMMAND...` | Runs the command with those credentials in its environment. A missing credential fails before the command starts. Backup use is reported on stderr. |
+| `configure --project-id ID [--environment ENV] [--path PATH] [--domain URL]` | Previews the Infisical settings; add `--execute` to save. `--keyring-only` removes them. `--terminal PREFIX...` sets the Linux terminal app, for example `--terminal tabby run`. |
+| `login` | Signs this machine in to Infisical with the user's own account through the browser. |
+| `prompt NAME` | Without Infisical: asks the human for the key in a hidden prompt and saves it on this machine. Returns `saved` or `cancelled`. With Infisical configured it refuses; add the key on Infisical's website. |
+| `forget NAME` | Removes only this machine's saved copy. |
+
+Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, matching what each provider already reads.
+
+## How lookup behaves
+- **No Infisical settings:** reads and writes the OS credential store only.
+- **Infisical answers with a value:** returns it and refreshes the saved copy.
+- **Infisical unreachable or the CLI missing:** returns the saved copy as `keyring-backup` with a notice that it may be out of date. With no saved copy it fails as `infisical_unavailable`.
+- **Infisical needs a login:** fails as `infisical_login_required` unless a saved copy exists; run `login`.
+- **Infisical answers that the key does not exist:** deletes the saved copy and reports `missing`.
+
+Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden by `AGENT_HANDS_CREDENTIALS_CONFIG`. They hold only non-secret values: the Infisical project ID, environment, folder path, domain and the Linux terminal prefix. Infisical's own login session is kept by its CLI.
+
+## Adding a key
+- **With Infisical:** open the provider's key page and the Infisical project, and have the human paste the key into Infisical. Then `check` the name.
+- **Without Infisical:** run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. Only the outcome comes back to the agent.
+
+## Limits
+Provider skills do not read from this store yet; they still use their own `.env` files until each is migrated. Writing to Infisical from Agent Hands, needed for Google refresh tokens, is not built yet. The Infisical commands follow the CLI's source and are tested against a fake CLI only; no real Infisical account has been used. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.

@@ -1,12 +1,12 @@
 ---
 attention: live
 status: selected
-implementation: not-started
+implementation: in-progress
 decision_date: 2026-12-03
 reviewed: 2026-12-03
 ---
 # Service credentials across machines
-[Decision tasks and coding handoff](service-credentials.todo.md). **Decision selected on 2026-12-03:** Agent Hands reads service credentials through one small lookup layer. Infisical is the primary store. Each machine's operating-system credential store, through the Python `keyring` library, is the backup. Implementation has not started; this record authorizes no installation, account creation, login or credential migration.
+[Decision tasks and coding handoff](service-credentials.todo.md). **Decision selected on 2026-12-03:** Agent Hands reads service credentials through one small lookup layer. Infisical is the primary store. Each machine's operating-system credential store, through the Python `keyring` library, is the backup. Implementation is in progress in [setup-credentials](../../setup-credentials/SKILL.md). Creating an Infisical account, logging in a machine or migrating a real key each still needs the user's scoped go-ahead.
 
 ## Goal and requirements
 - **Several machines.** The user runs Agent Hands on macOS, Linux and Windows. Setting up another machine should not mean copying keys by hand.
@@ -35,7 +35,7 @@ Today each provider keeps its credentials in plain files under `~/.agent-hands/<
 Used only when Infisical is not configured. The agent gets back only `saved` or `cancelled`, never the value.
 - **macOS:** a built-in dialog with hidden input.
 - **Windows:** the PowerShell credential box.
-- **Linux:** a small text prompt in a new GNOME Terminal window that setup opens. The agent did not start that terminal session and cannot read what is typed into it. Desktop dialog tools such as `zenity` vary too much between installs to rely on.
+- **Linux:** a small text prompt in a new window of the user's own terminal app (Tabby for this user; GNOME Terminal is the fallback), which setup opens. The agent did not start that terminal session and cannot read what is typed into it. The prompt saves the key itself and reports only the outcome. Desktop dialog tools such as `zenity` vary too much between installs to rely on.
 
 Provider scripts never learn which store answered. A later MCP interface can use the same lookup without returning secrets to the model.
 
@@ -54,7 +54,7 @@ Google sign-ins have a long-lived refresh token and short-lived access tokens. T
 | Option | Outcome |
 | --- | --- |
 | Bitwarden Secrets Manager with `bws` | Rejected. `bws` is under the Bitwarden SDK License and the Secrets Manager server code is under the Bitwarden License. Neither is open source. |
-| Bitwarden Password Manager through `bw` (GPLv3) as the key store | Not selected. An unlocked session opens the whole personal vault, not just agent keys. Vault cleanup is a separate scope; see [vault inspection](bitwarden-vault-inspection.md). |
+| Bitwarden Password Manager through `bw` (GPLv3) as the key store | Not selected. An unlocked session opens the whole personal vault, not just agent keys. Vault cleanup is a separate scope; see [vault inspection](../scratch/bitwarden-vault-inspection.md). |
 | 1Password with `op` | Rejected: not open source. |
 | SOPS with age (MPL-2.0 / BSD-3-Clause) | Not selected, but a possible later backend for anyone who wants no hosted service. Keys stay in one encrypted file that each machine decrypts with its own age key. Adding a machine means re-encrypting the file to its key. |
 | `gh` | Not a store. It keeps only its own GitHub login, and GitHub repository secrets cannot be read back outside Actions. It illustrates the per-tool login pattern this design follows. |

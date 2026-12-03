@@ -1,0 +1,233 @@
+"""Credential lookup with Infisical as the primary store and the OS keyring as the backup.
+
+Values never leave this module except as return values to trusted provider code or as environment entries for a child process. Nothing here prints a value.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+KEYRING_SERVICE = "agent-hands"
+NOT_FOUND = "*not found*"
+NAME_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,127}")
+INFISICAL_TIMEOUT = 30
+
+
+class CredentialError(Exception):
+    """A failure with a stable kind for structured output; the message never contains a value."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
+@dataclass
+class Result:
+    name: str
+    value: str | None
+    source: str  # infisical | keyring | keyring-backup | missing
+    notices: list[str] = field(default_factory=list)
+
+    def public(self) -> dict:
+        return {"name": self.name, "found": self.value is not None, "source": self.source, "notices": self.notices}
+
+
+def check_name(name: str) -> str:
+    if not NAME_PATTERN.fullmatch(name or ""):
+        raise CredentialError("invalid_name", "Credential names are upper-case letters, digits and underscores, starting with a letter, like CANVAS_UT_TOKEN")
+    return name
+
+
+def config_path() -> Path:
+    selected = os.environ.get("AGENT_HANDS_CREDENTIALS_CONFIG")
+    if selected:
+        return Path(selected).expanduser()
+    return Path.home() / ".agent-hands" / "credentials" / "config" / "settings.json"
+
+
+def load_config(path: Path | None = None) -> dict:
+    path = path or config_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        raise CredentialError("config_invalid", "The credentials settings file is not readable JSON") from None
+    if not isinstance(data, dict):
+        raise CredentialError("config_invalid", "The credentials settings file must hold a JSON object")
+    infisical = data.get("infisical")
+    if infisical is not None:
+        if not isinstance(infisical, dict) or not isinstance(infisical.get("project_id"), str) or not infisical["project_id"].strip():
+            raise CredentialError("config_invalid", "infisical.project_id must be a non-empty string")
+        for key, default in (("environment", "dev"), ("path", "/")):
+            value = infisical.setdefault(key, default)
+            if not isinstance(value, str) or not value:
+                raise CredentialError("config_invalid", f"infisical.{key} must be a non-empty string")
+    return data
+
+
+class Infisical:
+    """Reads through the official CLI. The user's own `infisical login` session authorizes it."""
+
+    def __init__(self, settings: dict, executable: str | None = None, runner=subprocess.run):
+        self.settings = settings
+        self.executable = executable or os.environ.get("AGENT_HANDS_INFISICAL_BIN") or shutil.which("infisical")
+        self.runner = runner
+
+    def get(self, name: str) -> str | None:
+        """Return the value, None when Infisical says the key does not exist, or raise unavailable."""
+        if not self.executable:
+            raise CredentialError("infisical_unavailable", "The infisical CLI is not installed")
+        command = [self.executable, "secrets", "get", name, "--output", "json", "--silent",
+                   "--projectId", self.settings["project_id"], "--env", self.settings["environment"], "--path", self.settings["path"]]
+        env = dict(os.environ, INFISICAL_DISABLE_UPDATE_CHECK="true")
+        try:
+            done = self.runner(command, capture_output=True, text=True, timeout=INFISICAL_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise CredentialError("infisical_unavailable", "Infisical did not answer in time") from None
+        except OSError:
+            raise CredentialError("infisical_unavailable", "The infisical CLI could not be started") from None
+        if done.returncode != 0:
+            text = (done.stderr or "").lower()
+            if "login" in text or "unauthor" in text or "authenticat" in text:
+                raise CredentialError("infisical_login_required", "Infisical needs a login on this machine (run the login command)")
+            raise CredentialError("infisical_unavailable", f"The infisical CLI failed with exit status {done.returncode}")
+        try:
+            rows = json.loads(done.stdout or "null")
+        except json.JSONDecodeError:
+            raise CredentialError("infisical_unavailable", "The infisical CLI returned output that is not JSON") from None
+        if not rows:
+            return None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise CredentialError("infisical_unavailable", "The infisical CLI returned an unexpected shape")
+        for row in rows:
+            if row.get("secretKey") == name:
+                value = row.get("secretValue")
+                if value == NOT_FOUND or value is None:
+                    return None
+                if not isinstance(value, str):
+                    raise CredentialError("infisical_unavailable", "The infisical CLI returned a non-text value")
+                return value
+        return None
+
+
+class Keyring:
+    """The OS credential store through the keyring library, imported only when used."""
+
+    def __init__(self, backend=None, service: str = KEYRING_SERVICE):
+        self._backend = backend
+        self.service = service
+
+    def _module(self):
+        if self._backend is None:
+            try:
+                import keyring  # noqa: PLC0415
+            except ImportError:
+                raise CredentialError("keyring_unavailable", "The keyring package is not installed in this environment") from None
+            self._backend = keyring
+        return self._backend
+
+    def _call(self, method: str, *args):
+        module = self._module()
+        try:
+            return getattr(module, method)(self.service, *args)
+        except CredentialError:
+            raise
+        except Exception as error:  # keyring backends raise many types; none carry the value
+            kind = type(error).__name__
+            if kind == "PasswordDeleteError":
+                return None
+            raise CredentialError("keyring_unavailable", f"The OS credential store refused the request ({kind})") from None
+
+    def get(self, name: str) -> str | None:
+        return self._call("get_password", name)
+
+    def set(self, name: str, value: str) -> None:
+        self._call("set_password", name, value)
+
+    def delete(self, name: str) -> None:
+        self._call("delete_password", name)
+
+    def describe(self) -> str:
+        module = self._module()
+        try:
+            return type(module.get_keyring()).__name__
+        except Exception:
+            return "unknown"
+
+
+class Store:
+    def __init__(self, config: dict | None = None, infisical: Infisical | None = None, keyring_store: Keyring | None = None):
+        self.config = load_config() if config is None else config
+        settings = self.config.get("infisical")
+        self.infisical = infisical if infisical is not None else (Infisical(settings) if settings else None)
+        self.keyring = keyring_store or Keyring(service=self.config.get("keyring_service", KEYRING_SERVICE))
+
+    @property
+    def mode(self) -> str:
+        return "infisical" if self.infisical else "keyring"
+
+    def lookup(self, name: str) -> Result:
+        check_name(name)
+        if not self.infisical:
+            value = self.keyring.get(name)
+            return Result(name, value, "keyring" if value is not None else "missing")
+        try:
+            value = self.infisical.get(name)
+        except CredentialError as error:
+            return self._backup(name, error)
+        notices = []
+        if value is None:
+            try:
+                self.keyring.delete(name)
+            except CredentialError as error:
+                notices.append(f"Could not remove the saved copy: {error}")
+            return Result(name, None, "missing", notices)
+        try:
+            if self.keyring.get(name) != value:
+                self.keyring.set(name, value)
+        except CredentialError as error:
+            notices.append(f"No backup copy saved: {error}")
+        return Result(name, value, "infisical", notices)
+
+    def _backup(self, name: str, reason: CredentialError) -> Result:
+        try:
+            value = self.keyring.get(name)
+        except CredentialError as error:
+            raise CredentialError(reason.kind, f"{reason}; the backup is also unavailable: {error}") from None
+        if value is None:
+            raise CredentialError(reason.kind, f"{reason}, and no saved copy exists on this machine")
+        return Result(name, value, "keyring-backup", [f"{reason}; used the saved copy on this machine, which may be out of date"])
+
+    def save_local(self, name: str, value: str) -> None:
+        check_name(name)
+        if self.infisical:
+            raise CredentialError("use_infisical", "Infisical is configured, so add or change this key in Infisical instead")
+        if not value:
+            raise CredentialError("empty_value", "An empty value was not saved")
+        self.keyring.set(name, value)
+
+    def forget_local(self, name: str) -> None:
+        self.keyring.delete(check_name(name))
+
+
+def child_environment(store: Store, names: list[str], base: dict | None = None) -> tuple[dict, list[dict]]:
+    """Build a child environment holding the named credentials; fail before launch when any is missing."""
+    env = dict(os.environ if base is None else base)
+    reports = []
+    missing = []
+    for name in names:
+        result = store.lookup(name)
+        reports.append(result.public())
+        if result.value is None:
+            missing.append(name)
+        else:
+            env[name] = result.value
+    if missing:
+        raise CredentialError("credential_missing", "Missing credentials: " + ", ".join(missing))
+    return env, reports

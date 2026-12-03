@@ -1,0 +1,167 @@
+"""Agent-facing credentials command. Output is JSON and never contains a credential value."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from credentials_core import CredentialError, Store, check_name, child_environment, config_path, load_config  # noqa: E402
+from credentials_prompt import prompt_and_save, terminal_prompt_child  # noqa: E402
+
+DEFAULT_DOMAIN = "https://app.infisical.com"
+
+
+def emit(payload: dict, code: int = 0) -> int:
+    print(json.dumps(payload, indent=2))
+    return code
+
+
+def fail(error: CredentialError) -> int:
+    return emit({"status": error.kind, "message": str(error)}, 2)
+
+
+def cmd_status(_args) -> int:
+    store = Store()
+    infisical = store.config.get("infisical")
+    report = {"status": "ok", "mode": store.mode, "settings": str(config_path()), "infisical_cli": shutil.which("infisical") is not None}
+    if infisical:
+        report["infisical"] = {key: infisical[key] for key in ("project_id", "environment", "path")}
+    try:
+        report["keyring_backend"] = store.keyring.describe()
+    except CredentialError as error:
+        report["keyring_backend"] = None
+        report["keyring_problem"] = str(error)
+    return emit(report)
+
+
+def cmd_check(args) -> int:
+    store = Store()
+    results = []
+    worst = 0
+    for name in args.names:
+        try:
+            result = store.lookup(name).public()
+        except CredentialError as error:
+            result = {"name": name, "found": False, "source": None, "status": error.kind, "message": str(error)}
+        if not result["found"]:
+            worst = 1
+        results.append(result)
+    return emit({"status": "ok" if worst == 0 else "incomplete", "credentials": results}, worst)
+
+
+def cmd_run(args) -> int:
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        return fail(CredentialError("usage", "Give the command to run after --"))
+    env, reports = child_environment(Store(), args.name)
+    notices = [notice for report in reports for notice in report["notices"]]
+    if notices:
+        print(json.dumps({"credentials_notices": notices}), file=sys.stderr)
+    return subprocess.run(command, env=env).returncode
+
+
+def cmd_prompt(args) -> int:
+    outcome = prompt_and_save(args.name, Store())
+    return emit({"status": outcome, "name": args.name}, 0 if outcome == "saved" else 1)
+
+
+def cmd_forget(args) -> int:
+    Store().forget_local(args.name)
+    return emit({"status": "forgotten", "name": args.name, "note": "Only this machine's saved copy was removed"})
+
+
+def cmd_configure(args) -> int:
+    path = config_path()
+    current = load_config(path)
+    proposed = dict(current)
+    if args.keyring_only:
+        proposed.pop("infisical", None)
+    else:
+        infisical = dict(current.get("infisical") or {})
+        for key, value in (("project_id", args.project_id), ("environment", args.environment), ("path", args.path), ("domain", args.domain)):
+            if value:
+                infisical[key] = value
+        if not infisical.get("project_id"):
+            return fail(CredentialError("usage", "Give --project-id, or --keyring-only"))
+        infisical.setdefault("environment", "dev")
+        infisical.setdefault("path", "/")
+        infisical.setdefault("domain", DEFAULT_DOMAIN)
+        proposed["infisical"] = infisical
+    if args.terminal:
+        proposed["terminal"] = args.terminal
+    changed = proposed != current
+    if not args.execute:
+        return emit({"status": "preview" if changed else "unchanged", "settings": str(path), "proposed": proposed, "next": "Repeat with --execute to save" if changed else None})
+    if changed:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        pending = path.with_name(path.name + ".pending")
+        pending.write_text(json.dumps(proposed, indent=2) + "\n", encoding="utf-8")
+        os.chmod(pending, 0o600)
+        os.replace(pending, path)
+    return emit({"status": "saved" if changed else "unchanged", "settings": str(path), "settings_now": proposed})
+
+
+def cmd_login(_args) -> int:
+    store = Store()
+    settings = store.config.get("infisical")
+    if not settings:
+        return fail(CredentialError("not_configured", "Infisical is not configured; run configure first"))
+    executable = shutil.which("infisical")
+    if not executable:
+        return fail(CredentialError("infisical_unavailable", "The infisical CLI is not installed"))
+    done = subprocess.run([executable, "login", "--domain", settings.get("domain", DEFAULT_DOMAIN), "--silent"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600)
+    if done.returncode != 0:
+        return emit({"status": "login_failed", "exit_status": done.returncode, "next": "The browser sign-in did not finish; try again"}, 2)
+    return emit({"status": "logged_in", "domain": settings.get("domain", DEFAULT_DOMAIN)})
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="credentials", description=__doc__)
+    sub = parser.add_subparsers(dest="command_name", required=True)
+    sub.add_parser("status", help="Show the configured store and backup, without values")
+    check = sub.add_parser("check", help="Report whether named credentials are available, without values")
+    check.add_argument("names", nargs="+", type=check_name_arg)
+    run = sub.add_parser("run", help="Run a command with named credentials in its environment")
+    run.add_argument("--name", action="append", required=True, type=check_name_arg)
+    run.add_argument("command", nargs=argparse.REMAINDER)
+    prompt = sub.add_parser("prompt", help="Ask the human for a key in a hidden prompt and save it on this machine")
+    prompt.add_argument("name", type=check_name_arg)
+    forget = sub.add_parser("forget", help="Remove this machine's saved copy of a credential")
+    forget.add_argument("name", type=check_name_arg)
+    configure = sub.add_parser("configure", help="Preview or save the credentials settings")
+    configure.add_argument("--project-id")
+    configure.add_argument("--environment")
+    configure.add_argument("--path")
+    configure.add_argument("--domain")
+    configure.add_argument("--keyring-only", action="store_true")
+    configure.add_argument("--terminal", nargs="+", help="Linux terminal prefix that runs the following command in a new window")
+    configure.add_argument("--execute", action="store_true")
+    sub.add_parser("login", help="Sign this machine in to Infisical through the browser")
+    child = sub.add_parser("_terminal-prompt", help=argparse.SUPPRESS)
+    child.add_argument("name")
+    child.add_argument("--status-file", required=True, type=Path)
+    args = parser.parse_args(argv)
+    if args.command_name == "_terminal-prompt":
+        return terminal_prompt_child(args.name, args.status_file)
+    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
+    try:
+        return handlers[args.command_name](args)
+    except CredentialError as error:
+        return fail(error)
+
+
+def check_name_arg(value: str) -> str:
+    try:
+        return check_name(value)
+    except CredentialError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

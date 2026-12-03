@@ -12,7 +12,7 @@ reviewed: 2026-10-31
 ## Current state and organization
 Agent Hands holds the reusable deterministic inspection/minimization hypothesis. A separate private LifeOS sibling holds only non-secret personal project planning. The Bitwarden password vault and LifeOS document vault are distinct: password records, exports, item-level findings/manifests and secret-bearing processing/recovery artifacts do not belong in LifeOS. This pair stays parked in scratch; no skill is installed or implemented.
 
-The [service-credentials plan](service-credentials.md) stores agent keys in Infisical, with each machine's OS credential store as the backup, and does not use the Password Manager vault. These tasks neither extend that scope nor depend on it. The private planning sibling may reference this tooling work, but actual vault data stays in Bitwarden or the tool's separately protected local boundary, outside LifeOS.
+The [service-credentials plan](../active-spikes/service-credentials.md) stores agent keys in Infisical, with each machine's OS credential store as the backup, and does not use the Password Manager vault. These tasks neither extend that scope nor depend on it. The private planning sibling may reference this tooling work, but actual vault data stays in Bitwarden or the tool's separately protected local boundary, outside LifeOS.
 
 ## Deferred exploration — only when the user resumes
 - [ ] Validate the proposed ownership: identify the genuinely reusable inspection contract and leave consumer-specific cleanup policy private. If a reusable component is unwarranted, record that conclusion rather than building a public framework.
