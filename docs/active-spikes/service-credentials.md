@@ -38,7 +38,7 @@ The backup is `keyring`, not a `.env` file: a plain-text file is readable by any
 Saves the typed key to Infisical when it is configured, otherwise to `keyring`. The agent gets back only `saved` or `cancelled`, never the value.
 - **macOS:** a built-in dialog with hidden input.
 - **Windows:** the PowerShell credential box.
-- **Linux:** a small text prompt in a new window of the user's own terminal app (Tabby for this user; GNOME Terminal is the fallback), which setup opens. The agent did not start that terminal session and cannot read what is typed into it. The prompt saves the key itself and reports only the outcome. Desktop dialog tools such as `zenity` vary too much between installs to rely on.
+- **Linux:** a small text prompt in a new window of the user's own terminal app (set in the credentials settings; `xdg-terminal-exec` or GNOME Terminal otherwise), which setup opens. The agent did not start that terminal session and cannot read what is typed into it. The prompt saves the key itself and reports only the outcome. Desktop dialog tools such as `zenity` vary too much between installs to rely on.
 
 Provider scripts never learn which store answered. A later MCP interface can use the same lookup without returning secrets to the model.
 

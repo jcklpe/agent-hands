@@ -9,7 +9,7 @@ reviewed: 2026-12-03
 [Decision and design](service-credentials.md). **The user selected the design on 2026-12-03:** a credential lookup layer with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup. Implementation is in progress.
 
 ## Current state
-The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests. On the user's Mac, the Keychain round-trip and the hidden dialog passed with synthetic values, the user's free Infisical account and project are configured, this machine is signed in, and a live read of an absent name returned not-found. Canvas reads tokens from the store when its `.env` and the environment lack them and renews them in place. The user's `ut` Canvas token moved to Infisical on 2026-12-03 through the macOS dialog, and `whoami` confirmed it. Other providers still read plain files under `~/.agent-hands/<provider>/config/`.
+The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests. On the user's Mac, the Keychain round-trip and the hidden dialog passed with synthetic values, the user's free Infisical account and project are configured, this machine is signed in, and a live read of an absent name returned not-found. Canvas reads tokens from the store when its `.env` and the environment lack them and renews them in place. The user's first Canvas token moved to Infisical on 2026-12-03 through the macOS dialog, and `whoami` confirmed it. Other providers still read plain files under `~/.agent-hands/<provider>/config/`.
 
 ## Open questions before coding
 None.
@@ -37,7 +37,7 @@ None.
 
 ## Live setup — exact scope required
 - [x] 2026-12-03: with the user's approval, installed the official CLI through Homebrew, configured the user's project and signed in this Mac.
-- [x] 2026-12-03: with the user's approval, wrote, read back and deleted a synthetic key in Infisical, then moved the `ut` Canvas token: the user typed it into the dialog, a value comparison with `.env` matched, its `.env` line was removed, and `check` and `whoami` passed.
+- [x] 2026-12-03: with the user's approval, wrote, read back and deleted a synthetic key in Infisical, then moved the first Canvas token: the user typed it into the dialog, a value comparison with `.env` matched, its `.env` line was removed, and `check` and `whoami` passed.
 - [x] 2026-12-03: with the user's approval, moved the Trello, Odoo, Slack and Eventbrite keys with `migrate`. Each read back from Infisical, its `.env` lines were removed, and one read-only call per service passed (Trello boards, Odoo projects, Slack and Eventbrite identity). `sync` then confirmed every key is in this Mac's backup.
 - [x] 2026-12-03: with the user's approval, moved all six Google refresh tokens (five accounts and the separate Groups grant) and saved the OAuth client as `GOOGLE_OAUTH_CLIENT_JSON`, keeping the local client file. Each token file now holds only its access token, expiry and `refresh_token_name`; a forced refresh from Infisical and a Google token-info check passed for all six.
 - [ ] Before migrating another real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
