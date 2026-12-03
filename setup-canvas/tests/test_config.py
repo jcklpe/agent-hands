@@ -35,6 +35,9 @@ class ConfigurationTest(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.addCleanup(support._file_settings.clear)
+        store = patch.object(support, "stored_credential", return_value=None)
+        self.stored = store.start()
+        self.addCleanup(store.stop)
 
     def write_env(self, text, mode=0o600):
         self.env.write_text(text)
@@ -173,6 +176,93 @@ class ConfigurationTest(unittest.TestCase):
             support.main(["--help"])
         self.assertEqual(raised.exception.code, 0)
         self.assertIn("whoami", out.getvalue())
+
+
+class FakeResult:
+    def __init__(self, value, notices=()):
+        self.value, self.notices = value, list(notices)
+
+
+class CredentialStoreTest(unittest.TestCase):
+    """The token falls back to the shared credentials store only when the environment and .env lack it."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        environment = patch.dict(os.environ, {"CANVAS_CONFIG_DIR": str(self.root)}, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.addCleanup(support._file_settings.clear)
+        self.addCleanup(support._stored.clear)
+        (self.root / "canvas-accounts.json").write_text(json.dumps({"accounts": [account_entry()]}))
+        sys.path.append(str(support.CREDENTIALS_SCRIPTS))
+        import credentials_core
+        self.core = credentials_core
+
+    def fake_store(self, result=None, error=None, infisical=True):
+        core = self.core
+        calls = []
+
+        class Store:
+            def __init__(self):
+                self.infisical = object() if infisical else None
+
+            def lookup(self, name):
+                calls.append(name)
+                if error:
+                    raise core.CredentialError(error, "synthetic failure")
+                return result
+
+        patcher = patch.object(core, "Store", Store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_env_file_wins_and_store_is_not_asked(self):
+        calls = self.fake_store(FakeResult("from-store-" + TOKEN))
+        (self.root / ".env").write_text(f"CANVAS_TOKEN_EXAMPLE={TOKEN}\n")
+        support.load_env()
+        self.assertEqual(support.token_for(support.account("example")), TOKEN)
+        self.assertEqual(calls, [])
+
+    def test_store_supplies_missing_token_once_per_process(self):
+        calls = self.fake_store(FakeResult(TOKEN, ["used the saved copy"]))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(support.token_for(support.account("example")), TOKEN)
+            self.assertEqual(support.token_for(support.account("example")), TOKEN)
+        self.assertEqual(calls, ["CANVAS_TOKEN_EXAMPLE"])
+        self.assertIn("used the saved copy", err.getvalue())
+        self.assertNotIn(TOKEN, err.getvalue())
+
+    def test_store_without_the_token_reports_token_missing(self):
+        self.fake_store(FakeResult(None))
+        with self.assertRaises(support.CanvasError) as raised:
+            support.token_for(support.account("example"))
+        self.assertEqual(raised.exception.kind, "token_missing")
+
+    def test_store_failure_is_credentials_unavailable(self):
+        self.fake_store(error="infisical_login_required")
+        with self.assertRaises(support.CanvasError) as raised:
+            support.token_for(support.account("example"))
+        self.assertEqual(raised.exception.kind, "credentials_unavailable")
+        self.assertIn("infisical_login_required", str(raised.exception))
+
+    def test_unusable_os_store_without_infisical_behaves_as_before(self):
+        self.fake_store(error="keyring_unavailable", infisical=False)
+        with self.assertRaises(support.CanvasError) as raised:
+            support.token_for(support.account("example"))
+        self.assertEqual(raised.exception.kind, "token_missing")
+
+    def test_renewal_refuses_a_store_backed_token(self):
+        import canvas_tokens
+        (self.root / ".env").write_text("CANVAS_OTHER=1\n")
+        (self.root / ".env").chmod(0o600)
+        (self.root / "canvas-accounts.json").chmod(0o600)
+        with self.assertRaises(support.CanvasError) as raised:
+            canvas_tokens.local_inputs(support.account("example"))
+        self.assertEqual(raised.exception.kind, "config_invalid")
 
 
 if __name__ == "__main__":

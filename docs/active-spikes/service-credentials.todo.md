@@ -9,7 +9,7 @@ reviewed: 2026-12-03
 [Decision and design](service-credentials.md). **The user selected the design on 2026-12-03:** a credential lookup layer with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup. Implementation is in progress.
 
 ## Current state
-The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests and a synthetic macOS Keychain round-trip. No provider uses it yet. Provider credentials still live in plain files under `~/.agent-hands/<provider>/config/`. No Infisical account, project or machine login exists yet for this work, and none should be created without the user's scoped go-ahead.
+The design is settled. The first slice of [setup-credentials](../../setup-credentials/SKILL.md) is built: lookup, `keyring` backup, read-only Infisical store, hidden prompt, `run` wrapper, settings and login, with 29 offline tests. On the user's Mac, the Keychain round-trip and the hidden dialog passed with synthetic values, the user's free Infisical account and project are configured, this machine is signed in, and a live read of an absent name returned not-found. Canvas reads tokens from the store when its `.env` and the environment lack them; no real key has been moved yet. Other providers still read plain files under `~/.agent-hands/<provider>/config/`.
 
 ## Open questions before coding
 None.
@@ -19,10 +19,10 @@ None.
 - [ ] Implement the Infisical store around the official CLI, with a fake CLI in tests. Reads are done (2026-12-03, `secrets get --output json`, following the CLI source); writes for Google refresh tokens are not. Keys go only to the provider's own process; nothing secret appears in arguments, logs or tool results.
 - [x] Implement the `keyring` backup with the four cases in [How the backup works](service-credentials.md#how-the-backup-works), tested with synthetic values on macOS first. Linux and Windows follow once a machine is available for each.
 - [ ] Store Google refresh tokens in Infisical and keep access tokens local, per [Google OAuth](service-credentials.md#google-oauth). Write back to Infisical only after a fresh sign-in.
-- [x] Build the hidden key prompt per [Hidden key prompt](service-credentials.md#hidden-key-prompt) and check on each OS that the typed value never reaches agent-visible output. Built and tested with fakes on 2026-12-03; a human still needs to try the macOS dialog, and Windows and Linux are untried.
+- [x] Build the hidden key prompt per [Hidden key prompt](service-credentials.md#hidden-key-prompt) and check on each OS that the typed value never reaches agent-visible output. Built and tested with fakes on 2026-12-03, and the macOS dialog tried by the user the same day; Windows and Linux are untried.
 - [ ] Add guided setup per provider: browser login where the provider supports it, otherwise a hidden prompt that writes straight to the configured backend. Setup opens the provider's key page when it knows it.
 - [ ] Add a migration command that moves one provider's existing `.env` values into the configured backend after a preview, verifies a read, and only then offers to remove the old file. One provider at a time, starting with a synthetic one.
-- [ ] Update each provider's setup and use skills to name the lookup layer instead of `.env` files, keeping the current files working until a provider is migrated.
+- [ ] Update each provider's setup and use skills to name the lookup layer instead of `.env` files, keeping the current files working until a provider is migrated. Canvas done 2026-12-03 (`.env` and environment first, then the store; renewal still `.env`-only until Infisical writes exist).
 
 ## Acceptance checks
 | Check | Pass condition |
@@ -35,7 +35,8 @@ None.
 | Open source | Every required dependency is under an OSI-approved license; anything under Infisical's `ee/` license is not used. |
 
 ## Live setup — exact scope required
-- [ ] Before creating an Infisical account or project, logging in a machine or migrating a real key, confirm the exact scope with the user. Design agreement is not setup authorization.
+- [x] 2026-12-03: with the user's approval, installed the official CLI through Homebrew, configured the user's project and signed in this Mac.
+- [ ] Before migrating a real key or logging in another machine, confirm the exact scope with the user. Design agreement is not setup authorization.
 
 ## Done
 - [x] 2026-10-31: selected Bitwarden Secrets Manager Free with `bws` for runtime service credentials, with native setup and no human terminal use.

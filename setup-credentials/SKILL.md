@@ -12,7 +12,7 @@ Python 3.11+ and uv. The environment's only direct dependency is `keyring` (MIT)
 
 | Platform | OS credential store | Hidden key prompt | Status |
 | --- | --- | --- | --- |
-| macOS | Keychain | Built-in dialog | Keychain round-trip checked with a synthetic value; dialog not yet tried by a human |
+| macOS | Keychain | Built-in dialog | Keychain round-trip, the dialog and Infisical reads checked with synthetic names and values |
 | Windows | Credential Manager | Windows PowerShell credential box | Untested |
 | Linux desktop | GNOME Keyring or KWallet | A new window of the user's terminal app | Untested. A machine with no Secret Service running is unsupported for the backup |
 
@@ -45,4 +45,4 @@ Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden b
 - **Without Infisical:** run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. Only the outcome comes back to the agent.
 
 ## Limits
-Provider skills do not read from this store yet; they still use their own `.env` files until each is migrated. Writing to Infisical from Agent Hands, needed for Google refresh tokens, is not built yet. The Infisical commands follow the CLI's source and are tested against a fake CLI only; no real Infisical account has been used. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.
+Canvas reads an account's token from this store when the environment and its `.env` lack it; other providers still use their own `.env` files until each is migrated. Writing to Infisical from Agent Hands, needed for Google refresh tokens, is not built yet. Infisical reads, login and not-found handling have been checked against a real account with CLI 0.45.17; the other cases are tested against a fake CLI. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.

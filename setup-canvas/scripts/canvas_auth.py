@@ -42,7 +42,8 @@ HINTS = {
     "config_invalid": "Fix the named field or line; values are never echoed.",
     "config_insecure": "Restrict the env file to its owner, for example: chmod 600 setup-canvas/.env",
     "base_url_invalid": "Use the https://host origin from the browser's address bar, with nothing after the host.",
-    "token_missing": "Paste the token into the named variable in the ignored .env with your editor; never in chat or a command argument.",
+    "token_missing": "Add the token under the named variable in the credentials store (see setup-credentials), or paste it into the ignored .env with your editor; never in chat or a command argument.",
+    "credentials_unavailable": "Run setup-credentials status; sign in again with its login command if Infisical needs a login.",
     "token_expired_local": "Create or regenerate a token in your Canvas profile settings, then update the .env value and token_expires.",
     "token_rejected": "Canvas refused the token (expired, revoked or regenerated). Create or regenerate one in your Canvas profile settings and replace the .env value.",
     "identity_mismatch": "Check that the alias and its token belong to the same Canvas user. Nothing was done.",
@@ -266,10 +267,37 @@ def account(alias):
     raise CanvasError("config_invalid", f"Unknown Canvas account alias: {alias}")
 
 
+CREDENTIALS_SCRIPTS = SETUP_DIR.parent / "setup-credentials" / "scripts"
+_stored = {}
+
+
+def stored_credential(name):
+    """The token from the shared credentials store (Infisical, then this machine's backup), or None when the store is absent or holds nothing."""
+    if name in _stored:
+        return _stored[name]
+    if not (CREDENTIALS_SCRIPTS / "credentials_core.py").is_file():
+        return None
+    if str(CREDENTIALS_SCRIPTS) not in sys.path:
+        sys.path.append(str(CREDENTIALS_SCRIPTS))
+    import credentials_core  # noqa: PLC0415
+    store = None
+    try:
+        store = credentials_core.Store()
+        result = store.lookup(name)
+    except credentials_core.CredentialError as error:
+        if error.kind == "keyring_unavailable" and (store is None or not store.infisical):
+            return None  # no Infisical and no usable OS store: behave as before the store existed
+        raise CanvasError("credentials_unavailable", f"{name} could not be read from the credentials store ({error.kind}): {error}") from None
+    for notice in result.notices:
+        print(f"WARNING: credentials store: {notice}", file=sys.stderr)
+    _stored[name] = result.value
+    return result.value
+
+
 def token_for(acct):
-    value = setting(acct.token_env)
+    value = setting(acct.token_env) or stored_credential(acct.token_env)
     if not value:
-        raise CanvasError("token_missing", f"{acct.token_env} is not set (expected in the selected Canvas .env or the environment)")
+        raise CanvasError("token_missing", f"{acct.token_env} is not set (expected in the selected Canvas .env, the environment or the credentials store)")
     return value
 
 
