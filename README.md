@@ -36,7 +36,7 @@ The names below group related reads, writes, and comments where implemented. A `
 
 | Provider | Skill | Supported operations |
 | --- | --- | --- |
-| Eventbrite | [use-eventbrite](use-eventbrite/SKILL.md) | Create or copy standalone drafts, edit event details and tickets, and verify by ID. [Setup](setup-eventbrite/SKILL.md) uses a private local .env file. Drafts, free tickets, image placements and team reads were verified live. Use the signed-in browser fallback to list pending invitations. |
+| Eventbrite | [use-eventbrite](use-eventbrite/SKILL.md) | Create or copy standalone drafts, edit event details and tickets, and verify by ID. [Setup](setup-eventbrite/SKILL.md) stores the private token through setup-credentials. Drafts, free tickets, image placements and team reads were verified live. Use the signed-in browser fallback to list pending invitations. |
 | Google | [use-gmail](use-gmail/SKILL.md) | Read/search/export mail and attachments, create drafts for manual sending, label/archive exact targets, rescue Spam, and manage limited filters. |
 | Google | [use-google-calendar](use-google-calendar/SKILL.md) | List calendars, find/export events, and create/update events with calendar and notification controls. |
 | Google | [use-google-groups](use-google-groups/SKILL.md) | List members and roles, add or remove ordinary members, and inspect pending membership in Google Groups. |
