@@ -1,7 +1,13 @@
 ---
-attention: live
+attention: historical
 ---
 # Revision plans
+
+Historical record. Closed 2026-12-03 at the user’s request. Stable slug: `revision-plans`. This pair preserves development history, not current instructions.
+
+Maintained guidance: [Use Google Docs](../../use-google-docs/SKILL.md). Shared revision procedure and comparison remain with the separately installed revise-document skill.
+
+Closure limits: implementation is complete; ordinary-use feedback remains. Paired move comments are a user-approved trial, not a settled presentation preference. Moves plus rewrites use staged review. Fresh-session discovery and the full paper workflow trial remain deliberately deferred. Native comment anchoring passed API readback; visual acceptance is not claimed. No manuscript changes are part of closure.
 Google Docs transport consuming an explicit revision plan without computing a diff.
 
 ## Scope

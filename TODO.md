@@ -3,9 +3,9 @@ Use this file as a short map; detailed reasoning and task state belong in the re
 
 ## Active
 - [Service credentials](docs/active-spikes/service-credentials.md): one credential lookup with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup, for macOS, Linux and Windows, built as [setup-credentials](setup-credentials/SKILL.md); [tasks](docs/active-spikes/service-credentials.todo.md).
-- [Revision plans](docs/active-spikes/revision-plans.md): bounded revision prototype and adapter verification; [tasks](docs/active-spikes/revision-plans.todo.md).
 
 ## Recently completed
+- [Revision plans](docs/archive/revision-plans.md) — closed 2026-12-03: guarded native suggestions, ongoing reviews, comment replies/resolution and native range anchors; 83 tests pass and disposable live checks completed. [Verification and limits](docs/archive/revision-plans.todo.md).
 - Local transcription (closed 2026-12-03): offline transcription of a chosen range of a recording on macOS Apple silicon through [setup-transcription](setup-transcription/SKILL.md) and [transcribe-media](transcribe-media/SKILL.md). whisper.cpp with large-v3-turbo is the default; MLX Whisper stays installed for comparison. Other platforms are deferred. [History](docs/archive/local-transcription.md) · [Verification and limits](docs/archive/local-transcription.todo.md).
 - Google Groups membership (closed 2026-12-02): verified API roster and role reads, disposable membership writes and cleanup, and pending invitation listing in the browser. [History](docs/archive/google-groups-capabilities.md) · [Verification and limits](docs/archive/google-groups-capabilities.todo.md).
 - Eventbrite organizer capabilities (closed 2026-12-01): verified draft creation and copying, tickets, media placements, team reads and the pending-invitation browser fallback. [History](docs/archive/eventbrite-capabilities.md) · [Verification and limits](docs/archive/eventbrite-capabilities.todo.md).
