@@ -410,6 +410,7 @@ _m365_http_msal() (
     case "$http_code" in
         2??) cat "$response" ;;
         *)
+            if [ "$http_code" = 423 ]; then printf '%s\n' 'AGENT_HANDS_GRAPH_LOCKED' >&2; fi
             message="$(jq -r 'if .error then ((.error.code // "GraphError") + ": " + (.error.message // "request failed")) else empty end' "$response" 2>/dev/null)"
             [ -n "$message" ] || message="Microsoft Graph returned HTTP $http_code"
             _m365_error "$message"

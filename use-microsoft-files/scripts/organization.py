@@ -13,7 +13,7 @@ from urllib.parse import quote, urlsplit, parse_qsl, unquote
 CAPABILITY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CAPABILITY_ROOT.parent / "setup-microsoft-services/scripts"))
 from runtime_state import location
-from bounded_client import Client, Store, canonical, digest, identifier
+from bounded_client import Client, ProviderLocked, Store, canonical, digest, identifier
 
 META = "id,name,size,eTag,cTag,file,folder,package,remoteItem,root,deleted,parentReference,webUrl,createdBy,lastModifiedBy,lastModifiedDateTime"
 LIMIT = 50_000_000
@@ -241,6 +241,12 @@ def apply(client, store, operation, expected_hash, execute, allow_recycle=False)
         result["requestAcknowledged"] = True
         result.update(verify(client, plan))
         if plan["action"] == "recycle" and result["status"] == "absent_from_original_parent": result["status"] = "recycle_request_verified"
+    except ProviderLocked:
+        if result.get("requestAcknowledged"):
+            result["detail"] = "Microsoft acknowledged the write but locked the verification read. Verify before taking another action."
+        else:
+            result["status"] = "locked"
+            result["detail"] = "Microsoft rejected the write because the item is locked. Create a fresh preview once the lock clears."
     except Exception:
         result["detail"] = "The request may have applied. Inspect the saved operation and cloud state; never repeat it automatically."
     store.receipt(operation, result)
@@ -276,7 +282,7 @@ def main(argv=None):
             result = verify(client, plan)
         else: result = preview(client, store, args.command, args.drive, args.item, getattr(args, "name", None), getattr(args, "parent", None), getattr(args, "reason", None))
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 1 if result.get("status") in ("uncertain_after_dispatch", "applied_review_required", "still_in_parent") else 0
+    return 1 if result.get("status") in ("locked", "uncertain_after_dispatch", "applied_review_required", "still_in_parent") else 0
 
 
 if __name__ == "__main__":

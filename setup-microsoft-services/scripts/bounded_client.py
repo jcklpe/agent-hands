@@ -30,6 +30,10 @@ class ProviderError(RuntimeError):
     pass
 
 
+class ProviderLocked(ProviderError):
+    """The provider explicitly rejected the request because of a lock."""
+
+
 class Client:
     def __init__(self, alias, service):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", alias) or service not in ("files", "mail"):
@@ -61,6 +65,8 @@ fi
 '''
         result = subprocess.run(["bash", "-c", script, "bounded-client", str(HERE / "client.sh"), self.alias, self.service], input=canonical(request), text=True, capture_output=True, timeout=180)
         if result.returncode:
+            if "AGENT_HANDS_GRAPH_LOCKED" in result.stderr.splitlines():
+                raise ProviderLocked("Microsoft rejected the operation because the item is locked.")
             # Provider diagnostics can contain mail content, signed URLs or identities. The public command reports a bounded failure, never their raw output.
             raise ProviderError("Microsoft request failed or its outcome is unknown. Check account access; inspect the receipt before retrying a write.")
         try:

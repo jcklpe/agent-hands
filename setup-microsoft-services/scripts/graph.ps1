@@ -105,6 +105,17 @@ try {
     if ($null -ne $_.ErrorDetails -and $_.ErrorDetails.Message -match '(?s)(\{"error":.*\})\s*$') {
         try { $graphError = ($Matches[1] | ConvertFrom-Json).error } catch { }
     }
+    $status = $_.Exception.PSObject.Properties["ResponseStatusCode"]
+    $response = $_.Exception.PSObject.Properties["Response"]
+    $responseStatus = if ($null -ne $response -and $null -ne $response.Value) {
+        $response.Value.PSObject.Properties["StatusCode"]
+    }
+    $errorCode = if ($null -ne $graphError) { $graphError.PSObject.Properties["code"] }
+    if (($null -ne $status -and ($status.Value -as [int]) -eq 423) -or
+        ($null -ne $responseStatus -and ($responseStatus.Value -as [int]) -eq 423) -or
+        ($null -ne $errorCode -and $errorCode.Value -in @("locked", "resourceLocked", "lockMismatch"))) {
+        [Console]::Error.WriteLine("AGENT_HANDS_GRAPH_LOCKED")
+    }
     $message = $_.Exception.Message -replace "[\r\n]+", " "
     if ($null -ne $graphError) {
         $message += " | Graph: " + [string]$graphError.code + ": " + ([string]$graphError.message -replace "[\r\n]+", " ")

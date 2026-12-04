@@ -78,6 +78,40 @@ class Organization(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Already dispatched"): self.apply(p)
         self.assertEqual(len(self.client.writes), 1)
 
+    def test_rename_lock_is_definitive_and_requires_new_preview(self):
+        plan = self.plan("rename")
+        request = self.client.request
+
+        def locked(method, *args, **kwargs):
+            if method == "PATCH":
+                raise mod.ProviderLocked("locked")
+            return request(method, *args, **kwargs)
+
+        self.client.request = locked
+        result = self.apply(plan)
+        self.assertEqual(result["status"], "locked")
+        self.assertFalse(result["replayAllowed"])
+        self.assertEqual(self.client.items["source"]["name"], "a.txt")
+        with self.assertRaisesRegex(ValueError, "Already dispatched"):
+            self.apply(plan)
+        self.client.request = request
+        self.assertEqual(self.apply(self.plan("rename"))["status"], "verified")
+
+    def test_lock_during_readback_keeps_acknowledged_rename_uncertain(self):
+        plan = self.plan("rename")
+        request = self.client.request
+
+        def locked_readback(method, *args, **kwargs):
+            if method == "GET" and self.client.writes:
+                raise mod.ProviderLocked("locked")
+            return request(method, *args, **kwargs)
+
+        self.client.request = locked_readback
+        result = self.apply(plan)
+        self.assertEqual(result["status"], "uncertain_after_dispatch")
+        self.assertTrue(result["requestAcknowledged"])
+        self.assertEqual(self.client.items["source"]["name"], "b.txt")
+
     def test_recycle_is_delete_only_and_checks_parent_absence(self):
         p = self.plan("recycle")
         self.assertEqual(p["deletionReview"]["files"], [{"name": "a.txt", "drive": "drive", "item": "source", "parent": "old", "reason": "Disposable test file is no longer needed."}])

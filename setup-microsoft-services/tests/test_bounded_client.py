@@ -13,6 +13,19 @@ mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
 
 
 class Boundary(unittest.TestCase):
+    def test_only_an_explicit_lock_marker_surfaces_a_lock(self):
+        client = mod.Client("example", "files")
+        for diagnostic, expected in [
+            ("private details\nAGENT_HANDS_GRAPH_LOCKED\n", mod.ProviderLocked),
+            ("private details in a generic error about a lock", mod.ProviderError),
+        ]:
+            response = subprocess.CompletedProcess([], 1, "", diagnostic)
+            with patch.object(mod.subprocess, "run", return_value=response):
+                with self.assertRaises(expected) as caught:
+                    client._call({"kind": "request"})
+                self.assertIs(type(caught.exception), expected)
+                self.assertNotIn("private details", str(caught.exception))
+
     def test_actual_shell_bridge_keeps_json_literal_and_uses_selected_identity_guard(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); config = root / "accounts.json"; log = root / "request.json"; executable = root / "pwsh"
