@@ -28,6 +28,8 @@ img { max-width: 100%; height: auto; }
 .figure-page, .table-page { break-before: page; break-after: page; }
 .figure-number, .table-number { text-indent: 0; font-weight: bold; break-after: avoid; }
 .figure-title, .table-title { text-indent: 0; font-style: italic; break-after: avoid; }
+.work-title { font-style: italic; }
+.figure-title .work-title, .table-title .work-title, .heading-level-3 .work-title, .heading-level-5 .work-title, .work-title .work-title { font-style: normal; }
 .figure-image { display: block; max-width: 100%; max-height: 5.5in; width: auto; height: auto; margin: 0 auto; }
 .figure-panel-image { display: block; max-width: 100%; max-height: 2.5in; width: auto; height: auto; margin: 0 auto; }
 .figure-note, .table-note { text-indent: 0; font-size: 12pt; line-height: 2; }

@@ -51,7 +51,7 @@ class RenderChecks(unittest.TestCase):
         css = theme.read_text()
         for forbidden in (":has(", ":first-child", ":nth-child", "@import"):
             self.assertNotIn(forbidden, css)
-        document = HTML(string='<p id="body">Body with <em>emphasis</em>.</p><p id="note" class="figure-note">A note without emphasis.</p><p id="ref" class="reference-entry">Reference.</p><h2 id="heading" class="heading-level-2">Heading</h2>').render(stylesheets=[CSS(filename=str(theme))])
+        document = HTML(string='<p id="body">Body with <em>emphasis</em>.</p><p id="note" class="figure-note">A note without emphasis.</p><p id="ref" class="reference-entry">Reference.</p><h2 id="heading" class="heading-level-2">Heading</h2><p id="titled">Body with <cite id="work" class="work-title">A Title</cite>.</p><p id="figtitle" class="figure-title">Figure about <cite id="nested" class="work-title">A Title</cite></p>').render(stylesheets=[CSS(filename=str(theme))])
         page = document.pages[0]._page_box
         self.assertEqual((document.pages[0].width, document.pages[0].height), (816, 1056))
         self.assertEqual((page.margin_top, page.margin_right, page.margin_bottom, page.margin_left), (96, 96, 96, 96))
@@ -65,6 +65,9 @@ class RenderChecks(unittest.TestCase):
         self.assertEqual(blocks["ref"].style["text_indent"].value, -48)
         self.assertEqual(blocks["ref"].padding_left, 48)
         self.assertEqual(blocks["heading"].style["text_align_all"], "left")
+        inline = {box.element.get("id"): box for box in page.descendants() if box.element is not None and box.element.get("id") in ("work", "nested")}
+        self.assertEqual(inline["work"].style["font_style"], "italic")
+        self.assertEqual(inline["nested"].style["font_style"], "normal")
 
     def test_frontmatter_and_incomplete_block(self):
         self.assertEqual(renderer.strip_frontmatter("\ufeff---\r\nprivate: omitted\r\n...\r\n# Body\r\n"), "# Body\r\n")

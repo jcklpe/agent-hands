@@ -30,11 +30,11 @@ This paragraph follows the third heading level.
 <p class="quotation-paragraph">This synthetic quotation illustrates the half-inch block indentation. It retains the body font and double spacing. The first line receives no additional indentation, while a subsequent paragraph within the quotation would use the quotation-continuation class.</p>
 </div>
 
-Figure 1 illustrates the material under discussion.
+Figure 1 illustrates the material under discussion, which <cite class="work-title">A Synthetic Monograph</cite> also describes.
 
 <div class="figure figure-page">
 <p class="figure-number">Figure 1</p>
-<p class="figure-title">A Synthetic Diagram</p>
+<p class="figure-title">A Synthetic Diagram After <cite class="work-title">A Synthetic Monograph</cite></p>
 <svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 480 120"><rect x="1" y="1" width="478" height="118" fill="#eee" stroke="#333"/><text x="20" y="65" font-family="Arial" font-size="16">Synthetic figure for layout verification</text></svg>
 <p class="figure-note"><em>Note.</em> This explicitly identified figure note remains double-spaced at 12 points.</p>
 </div>
