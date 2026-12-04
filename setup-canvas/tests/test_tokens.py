@@ -420,7 +420,7 @@ class ShareSettingsTest(unittest.TestCase):
         self.assertEqual(renewal.share_settings(), "not_shared")
         self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS"}})
         self.assertEqual(renewal.share_settings(), "shared")
-        self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS__YVARAL"}})
+        self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS__DESKTOP"}})
         self.assertEqual(renewal.share_settings(), "shared")
         self.assertEqual(self.pushes, [("canvas", False, True), ("canvas", True, True)])
 

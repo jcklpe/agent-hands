@@ -111,12 +111,12 @@ class SettingsTests(unittest.TestCase):
 
     def test_machine_variant_wins_on_that_machine_only(self):
         self.write("workday/config/account.json", '{"browser": "everyday"}\n')
-        self.settings("yvaral").push("workday", this_machine=True, execute=True)
-        self.assertIn("AGENT_HANDS_SETTINGS_WORKDAY__YVARAL", self.remote.values)
+        self.settings("desktop").push("workday", this_machine=True, execute=True)
+        self.assertIn("AGENT_HANDS_SETTINGS_WORKDAY__DESKTOP", self.remote.values)
         self.assertNotIn("AGENT_HANDS_SETTINGS_WORKDAY", self.remote.values)
         self.remote.values["AGENT_HANDS_SETTINGS_WORKDAY"] = settings_sync.encode({"config/account.json": '{"browser": "own"}\n'})
-        self.assertEqual(self.settings("yvaral").remote("workday")[0], "AGENT_HANDS_SETTINGS_WORKDAY__YVARAL")
-        self.assertEqual(self.settings("morris").remote("workday")[0], "AGENT_HANDS_SETTINGS_WORKDAY")
+        self.assertEqual(self.settings("desktop").remote("workday")[0], "AGENT_HANDS_SETTINGS_WORKDAY__DESKTOP")
+        self.assertEqual(self.settings("laptop").remote("workday")[0], "AGENT_HANDS_SETTINGS_WORKDAY")
         self.assertEqual(self.settings().remote("workday")[0], "AGENT_HANDS_SETTINGS_WORKDAY")
 
     def test_machine_variant_needs_a_machine_name(self):
@@ -199,9 +199,9 @@ class ConfigureMachineTests(unittest.TestCase):
             path = Path(directory) / "settings.json"
             path.write_text(json.dumps(CONFIG))
             with patch.dict(os.environ, {"AGENT_HANDS_CREDENTIALS_CONFIG": str(path)}), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(credentials.main(["configure", "--machine", "morris", "--execute"]), 0)
+                self.assertEqual(credentials.main(["configure", "--machine", "laptop", "--execute"]), 0)
             saved = json.loads(path.read_text())
-            self.assertEqual(saved["machine"], "morris")
+            self.assertEqual(saved["machine"], "laptop")
             self.assertEqual(saved["infisical"], CONFIG["infisical"])
 
 

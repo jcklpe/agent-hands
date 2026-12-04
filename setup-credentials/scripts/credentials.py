@@ -232,7 +232,7 @@ def main(argv=None) -> int:
     configure.add_argument("--domain")
     configure.add_argument("--keyring-only", action="store_true")
     configure.add_argument("--terminal", nargs="+", help="Linux terminal prefix that runs the following command in a new window")
-    configure.add_argument("--machine", help="This machine's name for per-machine settings, like morris")
+    configure.add_argument("--machine", help="This machine's name for per-machine settings, like laptop")
     configure.add_argument("--execute", action="store_true")
     settings = sub.add_parser("settings", help="Share non-secret settings files between machines through Infisical")
     settings_sub = settings.add_subparsers(dest="action", required=True)

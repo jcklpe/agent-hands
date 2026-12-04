@@ -43,7 +43,7 @@ def record_path() -> Path:
 
 def check_machine(name: str) -> str:
     if not MACHINE_PATTERN.fullmatch(name or ""):
-        raise CredentialError("invalid_machine", "Machine names are lower-case letters, digits and hyphens, like morris or lovelace-homelab")
+        raise CredentialError("invalid_machine", "Machine names are lower-case letters, digits and hyphens, like laptop or home-server")
     return name
 
 
