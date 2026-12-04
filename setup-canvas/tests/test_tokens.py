@@ -198,12 +198,26 @@ class RenewalTest(unittest.TestCase):
 
     def test_auto_renewal_runs_once_when_due_and_then_skips(self):
         self.entry.update(token_expires="2026-11-04", token_renewal={"enabled": True, "lifetime_days": 90, "before_days": 14})
+        self.transport.records[TOKEN]["expires_at"] = "2026-11-04T06:00:00Z"
         self.config.write_text(json.dumps({"accounts": [self.entry]}))
         self.client.account = auth.account("example")
         result = renewal.maintain(self.client, NOW)
         self.assertTrue(result["verified"])
         self.assertIsNone(renewal.maintain(self.client, NOW))
         self.assertEqual(sum(method == "POST" for method, _ in self.transport.sent), 1)
+
+    def test_a_stale_recorded_date_is_corrected_instead_of_renewing_again(self):
+        # Another machine already renewed: the local date says due, but Canvas reports a later expiry.
+        self.entry.update(token_expires="2026-11-04", token_renewal={"enabled": True, "lifetime_days": 90, "before_days": 14})
+        self.config.write_text(json.dumps({"accounts": [self.entry]}))
+        self.client.account = auth.account("example")
+        self.assertIsNone(renewal.maintain(self.client, NOW))
+        self.assertFalse(any(method == "POST" for method, _ in self.transport.sent))
+        self.assertEqual(auth.account("example").token_expires.isoformat(), "2027-01-28")
+        self.assertEqual(json.loads(self.config.read_text())["accounts"][0]["courses"], ["123"])
+        self.transport.sent.clear()
+        self.assertIsNone(renewal.maintain(self.client, NOW))
+        self.assertEqual(self.transport.sent, [])
 
     def test_changed_scopes_on_successor_block_switching_credentials(self):
         original = self.transport.send
@@ -273,16 +287,25 @@ class StoreRenewalTest(RenewalTest):
         self.fail_save = False
         lookup = patch.object(auth, "stored_lookup", side_effect=lambda name: (self.store.get(name), self.source if name in self.store else "missing"))
         save = patch.object(auth, "save_stored_credential", side_effect=self.save)
+        share = patch.object(renewal, "share_settings", return_value="not_shared")
         lookup.start()
         save.start()
+        share.start()
         self.addCleanup(lookup.stop)
         self.addCleanup(save.stop)
+        self.addCleanup(share.stop)
         self.addCleanup(auth._stored.clear)
         auth._stored.clear()
         super().setUp()
         self.env.write_text("# Keep this comment\nCANVAS_OTHER=preserved\n")
         auth.load_env()
         self.client = auth.Client(auth.account("example"), self.transport)
+
+    def test_renewal_from_the_store_shares_the_new_expiry(self):
+        with patch.object(renewal, "share_settings", return_value="shared") as share:
+            result = self.execute(enable=True)
+        share.assert_called_once_with()
+        self.assertEqual(result["settings_shared"], "shared")
 
     def save(self, name, value):
         if self.fail_save:
@@ -369,6 +392,44 @@ class StoreRenewalTest(RenewalTest):
     def test_missing_everywhere_is_refused(self):
         del self.store["CANVAS_TOKEN_EXAMPLE"]
         self.assert_kind("config_invalid", self.plan)
+
+
+class ShareSettingsTest(unittest.TestCase):
+    """share_settings against a temporary state folder and a fake settings store."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        (self.root / "canvas/config").mkdir(parents=True)
+        (self.root / "canvas/config/canvas-accounts.json").write_text('{"accounts": []}')
+        env = patch.dict(os.environ, {"AGENT_HANDS_STATE_DIR": str(self.root), "CANVAS_CONFIG_DIR": str(self.root / "canvas/config")})
+        env.start()
+        self.addCleanup(env.stop)
+        core = auth.credentials_core()
+        import settings_sync
+        self.sync = settings_sync
+        self.pushes = []
+        settings = type("FakeSettings", (), {"__init__": lambda this, config: None, "push": lambda this, tool, this_machine=False, execute=False: self.pushes.append((tool, this_machine, execute))})
+        for target, name, value in ((settings_sync, "Settings", settings), (core, "load_config", lambda: {})):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_pushes_only_when_this_machine_already_shares_canvas_settings(self):
+        self.assertEqual(renewal.share_settings(), "not_shared")
+        self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS"}})
+        self.assertEqual(renewal.share_settings(), "shared")
+        self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS__YVARAL"}})
+        self.assertEqual(renewal.share_settings(), "shared")
+        self.assertEqual(self.pushes, [("canvas", False, True), ("canvas", True, True)])
+
+    def test_a_separate_config_folder_is_not_shared(self):
+        self.sync.save_record({"canvas": {"digest": "x", "entry": "AGENT_HANDS_SETTINGS_CANVAS"}})
+        with patch.dict(os.environ, {"CANVAS_CONFIG_DIR": str(self.root)}):
+            (self.root / "canvas-accounts.json").write_text('{"accounts": []}')
+            self.assertEqual(renewal.share_settings(), "not_shared")
+        self.assertEqual(self.pushes, [])
 
 
 if __name__ == "__main__":

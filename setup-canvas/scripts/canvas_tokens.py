@@ -215,6 +215,9 @@ def recover(client, before=14, now=None):
     client._token = auth.token_for(client.account)
     result = {"mode": "executed", "account": acct.alias, "previous_token_id": saved["old_id"], "token_id": saved["replacement_id"],
               "expires_at": record["expires_at"], "old_token": "retained until its existing expiry", "writes_sent": 1, "verified": True}
+    if holder == CREDENTIALS_STORE:
+        # Other machines read the successor from the store; share the new expiry date with them too.
+        result["settings_shared"] = share_settings()
     atomic(state_path(acct, "last.json"), encoded(result))
     pending.unlink()
     return result
@@ -256,6 +259,27 @@ def execute(client, expected, lifetime=90, before=14, enable=False, now=None):
             raise
 
 
+def share_settings():
+    """Store this machine's Canvas settings files as the copy other machines pull, when this machine already shares them through setup-credentials. Returns what happened; it never fails a renewal."""
+    core = auth.credentials_core()
+    if core is None:
+        return "not_installed"
+    try:
+        import settings_sync  # noqa: PLC0415
+        record = settings_sync.load_record().get("canvas")
+        if not record:
+            return "not_shared"
+        if auth.accounts_path().resolve() != (settings_sync.tool_folder("canvas") / "config" / auth.ACCOUNTS_FILE).resolve():
+            return "not_shared"
+        settings = settings_sync.Settings(core.load_config())
+        settings.push("canvas", this_machine=record.get("entry") != settings_sync.entry_name("canvas"), execute=True)
+        return "shared"
+    except core.CredentialError as error:
+        return error.kind
+    except (OSError, ValueError):
+        return "settings_unavailable"
+
+
 def maintain(client, now=None):
     policy = client.account.token_renewal
     if not policy or not policy["enabled"]:
@@ -267,6 +291,15 @@ def maintain(client, now=None):
     if expiry is None:
         raise auth.CanvasError("config_invalid", "Automatic renewal requires a recorded token expiration")
     if (expiry - now.date()).days > policy["before_days"]:
+        return None
+    # The recorded date can be stale when another machine renewed the token; Canvas's own expiry decides.
+    reported = auth.current_token_record(client).get("expires_at")
+    actual = instant(reported).date()
+    if (actual - now.date()).days > policy["before_days"]:
+        with locked(client.account):
+            path = auth.accounts_path()
+            atomic(path, updated_config(private_read(path), client.account, reported, None))
+        client.account = auth.account(client.account.alias)
         return None
     plan, _, _ = make_plan(client, policy["lifetime_days"], policy["before_days"], True, now)
     return execute(client, plan["preview_hash"], policy["lifetime_days"], policy["before_days"], True, now)
