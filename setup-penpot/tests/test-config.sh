@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Synthetic checks for literal Penpot configuration, URL rules, permissions and key redaction; no service calls.
 set -eu
+# Tests never reach the real credentials store.
+export AGENT_HANDS_CREDENTIALS_FILLED=1
 PENPOT_SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_TEMP="$(mktemp -d)"
 trap 'rm -rf "$TEST_TEMP"' EXIT

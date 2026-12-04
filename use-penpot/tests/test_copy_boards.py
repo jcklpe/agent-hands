@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+os.environ["AGENT_HANDS_CREDENTIALS_FILLED"] = "1"  # Tests never reach the real credentials store.
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/copy_boards.py"
 SPEC = importlib.util.spec_from_file_location("copy_boards", SCRIPT)
@@ -189,6 +191,17 @@ class TokenTests(unittest.TestCase):
             with self.assertRaisesRegex(CB.CopyError, message) as caught:
                 CB.access_token()
             self.assertNotIn("has space", str(caught.exception))
+
+    def test_missing_token_asks_the_credentials_store_only_when_absent(self):
+        import penpot_backend
+        self.write("PENPOT_MCP_SERVER_URL=https://example.invalid/mcp\n")
+        with patch.object(penpot_backend, "fill_from_credentials_store") as fill, self.assertRaisesRegex(CB.CopyError, "not configured"):
+            CB.access_token()
+        fill.assert_called_once_with(["PENPOT_ACCESS_TOKEN"])
+        self.write("PENPOT_ACCESS_TOKEN=from-file\n")
+        with patch.object(penpot_backend, "fill_from_credentials_store") as fill:
+            self.assertEqual(CB.access_token(), "from-file")
+        fill.assert_not_called()
 
     def test_token_reaches_curl_on_standard_input_only(self):
         seen = {}

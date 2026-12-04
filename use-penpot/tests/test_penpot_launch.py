@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+os.environ["AGENT_HANDS_CREDENTIALS_FILLED"] = "1"  # Tests never reach the real credentials store.
+
 USE = Path(__file__).resolve().parents[1]
 CONNECTOR = USE / 'scripts/penpot-mcp'
 OS_CHECK = USE / 'tests/check-process-arguments.sh'

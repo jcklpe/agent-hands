@@ -2,6 +2,8 @@
 # Connector checks with synthetic keys: help without configuration, refusal without a URL, key redaction on failure, deterministic key-safe launch arguments, and a full relay through a loopback stand-in server in JSON and streaming reply modes.
 # Set PENPOT_TEST_LOCAL_URL to a running keyless loopback Penpot MCP server (for example http://127.0.0.1:4401/mcp) to also relay through the real server.
 set -euo pipefail
+# Tests never reach the real credentials store.
+export AGENT_HANDS_CREDENTIALS_FILLED=1
 PENPOT_USE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONNECTOR="${PENPOT_USE_DIR}/scripts/penpot-mcp"
 TEST_TEMP="$(mktemp -d)"

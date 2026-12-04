@@ -10,6 +10,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import os
+
+os.environ["AGENT_HANDS_CREDENTIALS_FILLED"] = "1"  # Tests never reach the real credentials store.
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/penpot_pages.py"

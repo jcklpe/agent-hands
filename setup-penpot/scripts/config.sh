@@ -47,6 +47,14 @@ _penpot_load_env() {
     done < "$config"
 }
 
+# Named keys missing from the environment and .env come from the shared credentials store: `_penpot_fill_credentials NAME... -- COMMAND...` re-runs the command once through it. Returns, changing nothing, when no key is missing or setup-credentials is not installed.
+_penpot_fill_credentials() {
+    local helper="${PENPOT_SETUP_DIR}/../setup-credentials/scripts/credentials.sh"
+    [ -f "$helper" ] || return 0
+    . "$helper"
+    agent_hands_credentials_reexec "$@"
+}
+
 # Prints the host part of a URL; the host is not secret.
 _penpot_url_host() {
     local rest="${1#*://}"

@@ -14,6 +14,8 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+os.environ["AGENT_HANDS_CREDENTIALS_FILLED"] = "1"  # Tests never reach the real credentials store.
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import board_journal as BJ  # noqa: E402
 import copy_boards as CB  # noqa: E402

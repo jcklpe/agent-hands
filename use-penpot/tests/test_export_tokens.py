@@ -15,6 +15,8 @@ from unittest.mock import patch
 import warnings
 import zipfile
 
+os.environ["AGENT_HANDS_CREDENTIALS_FILLED"] = "1"  # Tests never reach the real credentials store.
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/export_tokens.py"
 SPEC = importlib.util.spec_from_file_location("export_tokens", SCRIPT)

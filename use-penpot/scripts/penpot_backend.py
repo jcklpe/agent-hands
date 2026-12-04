@@ -5,6 +5,7 @@ The access token comes from setup-penpot's configuration (PENPOT_ACCESS_TOKEN) a
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -36,6 +37,17 @@ def env_path():
     return path if path.is_file() else None
 
 
+def fill_from_credentials_store(names):
+    """Re-run this program once through the shared credentials store so the named keys arrive in its environment. Returns, changing nothing, when setup-credentials is not installed or the program already ran through it."""
+    scripts = Path(__file__).resolve().parents[2] / "setup-credentials/scripts"
+    if not (scripts / "credentials_core.py").is_file():
+        return
+    if str(scripts) not in sys.path:
+        sys.path.append(str(scripts))
+    from credentials_core import reexec_with
+    reexec_with(names)
+
+
 def access_token():
     # Exported values take precedence, as in setup-penpot's loader; the file is parsed as data, never executed.
     token = os.environ.get("PENPOT_ACCESS_TOKEN", "").strip()
@@ -58,6 +70,8 @@ def access_token():
                 value = value[1:-1]
             if key == "PENPOT_ACCESS_TOKEN":
                 token = value
+    if not token:
+        fill_from_credentials_store(["PENPOT_ACCESS_TOKEN"])
     if not token or any(c.isspace() or c == '"' for c in token):
         raise BackendError("PENPOT_ACCESS_TOKEN is not configured; see the setup-penpot skill")
     return token
