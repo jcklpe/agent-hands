@@ -19,6 +19,7 @@ KEYRING_SERVICE = "agent-hands"
 NOT_FOUND = "*not found*"
 NAME_PATTERN = re.compile(r"[A-Z][A-Z0-9_]{0,127}")
 INFISICAL_TIMEOUT = 30
+SETTINGS_PREFIX = "AGENT_HANDS_SETTINGS_"
 
 
 class CredentialError(Exception):
@@ -291,11 +292,15 @@ class Store:
         if not self.infisical:
             raise CredentialError("not_configured", "Infisical is not configured, so there is nothing to copy")
         values = self.infisical.list()
-        report = {"copied": [], "already_current": [], "skipped_names": []}
+        report = {"copied": [], "already_current": [], "skipped_names": [], "settings_entries": []}
         for name in sorted(values):
             value = values[name]
             if not NAME_PATTERN.fullmatch(name) or not value:
                 report["skipped_names"].append(name)
+                continue
+            if name.startswith(SETTINGS_PREFIX):
+                # Settings bundles are not keys, already exist as local files, and can exceed Windows Credential Manager's size limit.
+                report["settings_entries"].append(name)
                 continue
             if self.keyring.get(name) == value:
                 report["already_current"].append(name)

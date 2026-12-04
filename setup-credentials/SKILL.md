@@ -25,11 +25,12 @@ Run commands as `uv run --project setup-credentials --locked python setup-creden
 | `check NAME...` | Reports for each name whether it was found and where: `infisical`, `keyring`, `keyring-backup` or `missing`. Exit 1 when any is missing. |
 | `run --name NAME [--name NAME...] [--allow-missing] -- COMMAND...` | Runs the command with those credentials in its environment. A missing credential fails before the command starts unless `--allow-missing` is given. Failures and backup use are reported on stderr, so the command's own output stays clean. |
 | `migrate --env-file PATH --name NAME... [--execute [--remove]]` | Moves named keys from a provider `.env` into the store. Without `--execute` it previews, per name, whether the file assigns it and whether the store already has the same value. `--execute` saves and reads each back; `--execute --remove` then deletes only those assignment lines, keeping the file's other lines and permissions. Refuses a name assigned twice, and keeps the file when any key does not read back. Names only in output. |
-| `configure --project-id ID [--environment ENV] [--path PATH] [--domain URL]` | Previews the Infisical settings; add `--execute` to save. `--keyring-only` removes them. `--terminal PREFIX...` sets the Linux terminal app, for example `--terminal tabby run`. |
+| `configure --project-id ID [--environment ENV] [--path PATH] [--domain URL]` | Previews the Infisical settings; add `--execute` to save. `--keyring-only` removes them. `--terminal PREFIX...` sets the Linux terminal app, for example `--terminal tabby run`. `--machine NAME` names this machine for per-machine settings. |
 | `login` | Signs this machine in to Infisical with the user's own account through the browser. |
 | `prompt NAME` | Asks the human for the key in a hidden prompt and saves it to Infisical when configured, otherwise on this machine. Returns `saved` or `cancelled`. |
 | `sync` | Copies every Infisical key into this machine's backup, so an outage does not strand keys this machine has never used. Run it after `login` and after adding keys elsewhere. Reports names only. |
 | `forget NAME` | Removes only this machine's saved copy. |
+| `settings status` / `settings push TOOL\|all [--this-machine]` / `settings pull TOOL\|all` | Shares tools' non-secret settings files between machines; see [Settings between machines](#settings-between-machines). Push and pull preview unless given `--execute`. |
 
 Names are upper-case environment-variable names such as `CANVAS_TOKEN_UT`, matching what each provider already reads.
 
@@ -61,8 +62,16 @@ Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden b
 3. With an account: when the CLI is missing, install it from [Infisical's CLI install guide](https://infisical.com/docs/cli/overview) for the actual platform, within the user's setup authorization. When `status` shows no settings, ask the user for the project ID from the project's settings page and run `configure --project-id ID`, previewing before `--execute`. The project ID is not secret, but it stays in the private settings file, never in a repository. On Linux, ask which terminal app to open for prompts and set `--terminal`.
 4. Run `login` when a lookup or `check` reports `infisical_login_required`; the user signs in through the browser.
 5. Run `sync` so the backup holds every key, then `check` the names the selected providers need. Missing names are added in each provider's own setup.
+6. With Infisical, name the machine with `configure --machine NAME`, then run `settings status`. On a new machine, `settings pull` the selected tools after previewing; on an existing one, settle any tool that is not `current` with the user.
 
 A key that still sits in a provider's `.env` keeps working. Offer `migrate` for it: preview, then `--execute --remove` once the user agrees.
+
+## Settings between machines
+Non-secret settings, such as account lists, aliases, selected boards and courses and rate settings, are files under `~/.agent-hands/` on each machine. With Infisical configured, `settings` keeps a copy of each tool's files there so a new machine can start from them. Tools and files: Canvas (`.env`, accounts), GitHub (`.env`, repositories), Google (`.env`, accounts), Microsoft (`.env`, accounts), Odoo (`.env`, accounts), Slack (`.env`, accounts), Trello (`.env`) and Workday (account binding). Tokens, OAuth client files, locks, journals, transcription settings and this skill's own settings never travel.
+
+Each tool's files are stored together as `AGENT_HANDS_SETTINGS_<TOOL>`, the shared copy. A machine that needs different settings stores its own variant with `push TOOL --this-machine`, saved as `AGENT_HANDS_SETTINGS_<TOOL>__<MACHINE>`; that machine then uses its variant and every other machine keeps the shared copy. A variant replaces whole files, not single fields. Name each machine once with `configure --machine NAME --execute`.
+
+`status` compares each tool's local files with the copy this machine uses: `current`, `local_changed` (push is safe), `stored_changed` (pull is safe), `both_changed` or `differs` (compare with the user before choosing a side), `not_stored`, `not_local` or `absent`. Push and pull record what they synced and refuse to overwrite a side that changed since; `--replace` overrides that after the user has compared. Push refuses a file that assigns a non-empty value to a name that looks like a key, so keys stay separate and named. Pulled files are written owner-only. `sync` leaves settings entries out of the OS credential store, since they are already local files and can exceed Windows Credential Manager's size limit.
 
 ## Adding a key
 Provider setup skills own which keys they need and how the user gets them; they hand off here to store each one. Run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. The key goes to Infisical when it is configured, otherwise to this machine's OS credential store. Only the outcome comes back to the agent. The human can also add the key on Infisical's website. Then `check` the name.

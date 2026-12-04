@@ -15,6 +15,7 @@ import hmac  # noqa: E402
 
 from credentials_core import CredentialError, Store, check_name, child_environment, config_path, env_file_values, load_config, remove_env_assignments  # noqa: E402
 from credentials_prompt import prompt_and_save, terminal_prompt_child  # noqa: E402
+from settings_sync import Settings, TOOLS, check_machine  # noqa: E402
 
 DEFAULT_DOMAIN = "https://app.infisical.com"
 
@@ -143,7 +144,7 @@ def cmd_configure(args) -> int:
     proposed = dict(current)
     if args.keyring_only:
         proposed.pop("infisical", None)
-    else:
+    elif args.project_id or args.environment or args.path or args.domain or not (args.terminal or args.machine):
         infisical = dict(current.get("infisical") or {})
         for key, value in (("project_id", args.project_id), ("environment", args.environment), ("path", args.path), ("domain", args.domain)):
             if value:
@@ -156,6 +157,8 @@ def cmd_configure(args) -> int:
         proposed["infisical"] = infisical
     if args.terminal:
         proposed["terminal"] = args.terminal
+    if args.machine:
+        proposed["machine"] = check_machine(args.machine)
     changed = proposed != current
     if not args.execute:
         return emit({"status": "preview" if changed else "unchanged", "settings": str(path), "proposed": proposed, "next": "Repeat with --execute to save" if changed else None})
@@ -180,6 +183,26 @@ def cmd_login(_args) -> int:
     if done.returncode != 0:
         return emit({"status": "login_failed", "exit_status": done.returncode, "next": "The browser sign-in did not finish; try again"}, 2)
     return emit({"status": "logged_in", "domain": settings.get("domain", DEFAULT_DOMAIN), "next": "Run sync to copy every key into this machine's backup"})
+
+
+def cmd_settings(args) -> int:
+    settings = Settings(load_config())
+    if args.action == "status":
+        return emit({"status": "ok", "machine": settings.machine, "tools": settings.status(),
+                     "note": "Names only. current: matches the stored copy; stored_changed: pull is safe; local_changed: push is safe; differs or both_changed: compare before choosing a side."})
+    tools = sorted(TOOLS) if args.tool == "all" else [args.tool]
+    results, worst = [], 0
+    for tool in tools:
+        try:
+            if args.action == "push":
+                results.append(settings.push(tool, this_machine=args.this_machine, execute=args.execute, replace=args.replace))
+            else:
+                results.append(settings.pull(tool, execute=args.execute, replace=args.replace))
+        except CredentialError as error:
+            if args.tool != "all" or error.kind not in ("nothing_to_push", "not_stored"):
+                worst = 2
+            results.append({"tool": tool, "status": error.kind, "message": str(error)})
+    return emit({"status": "preview" if not args.execute else ("done" if worst == 0 else "incomplete"), "machine": settings.machine, "tools": results}, worst)
 
 
 def main(argv=None) -> int:
@@ -209,7 +232,18 @@ def main(argv=None) -> int:
     configure.add_argument("--domain")
     configure.add_argument("--keyring-only", action="store_true")
     configure.add_argument("--terminal", nargs="+", help="Linux terminal prefix that runs the following command in a new window")
+    configure.add_argument("--machine", help="This machine's name for per-machine settings, like morris")
     configure.add_argument("--execute", action="store_true")
+    settings = sub.add_parser("settings", help="Share non-secret settings files between machines through Infisical")
+    settings_sub = settings.add_subparsers(dest="action", required=True)
+    settings_sub.add_parser("status", help="Compare each tool's local settings with the stored copy")
+    for action, text in (("push", "Store this machine's settings files"), ("pull", "Write the stored settings files on this machine")):
+        parser_action = settings_sub.add_parser(action, help=text)
+        parser_action.add_argument("tool", choices=sorted(TOOLS) + ["all"])
+        if action == "push":
+            parser_action.add_argument("--this-machine", action="store_true", help="Store them as this machine's own variant instead of the shared copy")
+        parser_action.add_argument("--execute", action="store_true")
+        parser_action.add_argument("--replace", action="store_true", help="Overwrite a side that changed since the last sync, after comparing")
     sub.add_parser("login", help="Sign this machine in to Infisical through the browser")
     child = sub.add_parser("_terminal-prompt", help=argparse.SUPPRESS)
     child.add_argument("name")
@@ -217,7 +251,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command_name == "_terminal-prompt":
         return terminal_prompt_child(args.name, args.status_file)
-    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "sync": cmd_sync, "migrate": cmd_migrate, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login}
+    handlers = {"status": cmd_status, "check": cmd_check, "run": cmd_run, "prompt": cmd_prompt, "sync": cmd_sync, "migrate": cmd_migrate, "forget": cmd_forget, "configure": cmd_configure, "login": cmd_login, "settings": cmd_settings}
     try:
         return handlers[args.command_name](args)
     except CredentialError as error:

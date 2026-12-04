@@ -337,7 +337,7 @@ class SyncTests(unittest.TestCase):
         inf = self.listing(rows)
         s, backend = store(inf, {("agent-hands", "SAME"): "same", ("agent-hands", "CHANGED"): "old"})
         report = s.sync()
-        self.assertEqual(report, {"copied": ["CHANGED", "NEW_TOKEN"], "already_current": ["SAME"], "skipped_names": ["lower-case"]})
+        self.assertEqual(report, {"copied": ["CHANGED", "NEW_TOKEN"], "already_current": ["SAME"], "skipped_names": ["lower-case"], "settings_entries": []})
         self.assertEqual(backend.values[("agent-hands", "NEW_TOKEN")], MARKER)
         self.assertEqual(backend.values[("agent-hands", "CHANGED")], MARKER + "2")
         self.assertNotIn(("agent-hands", "lower-case"), backend.values)
