@@ -4,7 +4,7 @@ status: captured
 # Agent Hands CLI tool provisioning
 Have the selected Agent Hands setup routines provision the terminal tools their capabilities need, across supported platforms, so a fresh machine does not need a manual tool round after setup.
 
-What the capabilities need: `uv` (each Python capability's locked environment), `gh` (GitHub domains), `jq` and `curl` (Bash services such as Trello, Odoo and GitHub), `shasum` (Trello mutation previews), and Pandoc with `--sandbox` plus native Pango and fonts (Markdown-to-PDF rendering).
+What the capabilities need: `uv` (each Python capability's locked environment), the `infisical` CLI (setup-credentials; added to the configs brew installs on 2026-12-03, not yet to NixOS or Windows), `gh` (GitHub domains), `jq` and `curl` (Bash services such as Trello, Odoo and GitHub), `shasum` (Trello mutation previews), and Pandoc with `--sandbox` plus native Pango and fonts (Markdown-to-PDF rendering).
 
 Gaps noticed while setting up a WSL (Ubuntu) machine on 2026-10-27:
 - `gh` is not installed by any script; `brew-installs.sh` covers `uv`, `jq`, `pandoc` and `weasyprint`, and `dnf-installs.sh` covers Fedora.
