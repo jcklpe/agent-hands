@@ -170,6 +170,9 @@ def refresh(credentials_path, token_path):
     token = load_token(token_path)
     refresh_token = token.get("refresh_token")
     name = token.get(REFERENCE_KEY)
+    if not token and infisical_store() is not None:
+        # No token file on this machine yet: use the refresh token another machine saved under this file's name.
+        name = refresh_token_name(token_path)
     if not refresh_token and name:
         refresh_token = stored_value(name)
         if not refresh_token:
@@ -190,6 +193,8 @@ def refresh(credentials_path, token_path):
         raise ValueError(f"Google token refresh failed with HTTP {error.code}") from None
     rotated = updated.pop("refresh_token", None)
     token.update(updated)
+    if name:
+        token[REFERENCE_KEY] = name
     if name and not token.get("refresh_token"):
         if rotated and rotated != refresh_token:
             store = infisical_store()

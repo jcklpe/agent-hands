@@ -232,11 +232,7 @@ _google_access_token() {
     _google_account_exists "$alias" || { _google_error "Unknown Google account alias: $alias"; return 1; }
     credentials_path="$(_google_account_path "$alias" '.credentials_path // "google-credentials.json"')" || return 1
     token_path="$(_google_account_path "$alias" '.token_path')" || { _google_error "Google account '$alias' needs token_path"; return 1; }
-    if [ ! -f "$token_path" ]; then
-        _google_error "Google token file does not exist for alias '$alias': $token_path"
-        _google_say "NEXT: run setup-google-services/scripts/authorize auth $alias" >&2
-        return 1
-    fi
+    # A missing token file is not fatal: the helper rebuilds it from a refresh token in the credentials store, as on a newly set-up machine.
     _google_oauth_helper access-token "$credentials_path" "$token_path"
 }
 

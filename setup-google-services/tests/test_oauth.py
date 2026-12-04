@@ -126,6 +126,28 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.values['GOOGLE_REFRESH_TOKEN_UT'], 'synthetic-new')
         self.assertNotIn('refresh_token', json.loads(token.read_text()))
 
+    def test_new_machine_rebuilds_the_token_file_from_the_store(self):
+        token = self.dir / 'google-personal-token.json'
+        self.store.values['GOOGLE_REFRESH_TOKEN_PERSONAL'] = 'synthetic-refresh'
+        sent = []
+        def post(url, fields):
+            sent.append(fields)
+            return {'access_token': 'synthetic-access', 'expires_in': 3600, 'scope': 's'}
+        with patch.object(oauth, 'load_credentials', return_value=CLIENT), patch.object(oauth, 'post_form', side_effect=post):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                oauth.access_token('unused', token)
+        self.assertEqual(output.getvalue(), 'synthetic-access\n')
+        self.assertEqual(sent[0]['refresh_token'], 'synthetic-refresh')
+        saved = json.loads(token.read_text())
+        self.assertEqual(saved['refresh_token_name'], 'GOOGLE_REFRESH_TOKEN_PERSONAL')
+        self.assertNotIn('refresh_token', saved)
+
+    def test_new_machine_without_a_stored_token_asks_to_sign_in(self):
+        token = self.dir / 'google-ut-token.json'
+        with patch.object(oauth, 'load_credentials', return_value=CLIENT), self.assertRaisesRegex(ValueError, 'GOOGLE_REFRESH_TOKEN_UT is not in the credentials store'):
+            oauth.refresh('unused', token)
+        self.assertFalse(token.exists())
+
     def test_missing_or_revoked_sign_in_asks_to_sign_in_again(self):
         token = self.dir / 'google-ut-token.json'
         oauth.write_token(token, {'refresh_token_name': 'GOOGLE_REFRESH_TOKEN_UT'})
