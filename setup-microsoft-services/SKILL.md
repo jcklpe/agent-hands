@@ -16,6 +16,8 @@ For Graph PowerShell, install PowerShell and Microsoft.Graph.Authentication only
 ## Configure and verify
 Real configuration defaults to `~/.agent-hands/microsoft/config/`, outside the checkout; synthetic examples stay beside this skill. Create the private destination with owner-only access, preserve existing accounts, and follow the [explicit migration procedure](references/account-access.md#explicit-legacy-storage-migration) when legacy files exist. Check the owning repository's ignores before copying real configuration to an explicit project-local override. Enable only needed services, inspect `authorize scopes ALIAS`, and explain the actual scope breadth rather than promising read-only grants for every read. `authorize check` and help are offline. Run `authorize auth ALIAS` only for requested authorization, then a requested `profile` read to confirm identity. User consent, tenant approval, local readiness, and live service access are separate results.
 
+Microsoft sign-ins are per machine and nothing goes to the shared [credentials store](../setup-credentials/SKILL.md): the user signs in through the browser once on each machine. Graph PowerShell keeps its sign-in in the OS credential store; an MSAL cache is a private file on that machine.
+
 No example contains working credentials. Never print caches or raw tokens in diagnostics. Do not enable additional services, move tokens, install global client links, or issue a live write as a setup test.
 
 ## Account access and shared runtime

@@ -29,16 +29,15 @@ Run commands as `uv run --project setup-credentials --locked python setup-creden
 | `login` | Signs this machine in to Infisical with the user's own account through the browser. |
 | `prompt NAME` | Asks the human for the key in a hidden prompt and saves it to Infisical when configured, otherwise on this machine. Returns `saved` or `cancelled`. |
 | `sync` | Copies every Infisical key into this machine's backup, so an outage does not strand keys this machine has never used. Run it after `login` and after adding keys elsewhere. Reports names only. |
-| `sync` | Copies every Infisical key into this machine's backup, so an outage does not strand keys this machine has never used. Run it after `login` and after adding keys elsewhere. Reports names only. |
 | `forget NAME` | Removes only this machine's saved copy. |
 
-Names are upper-case environment-variable names such as `CANVAS_UT_TOKEN`, matching what each provider already reads.
+Names are upper-case environment-variable names such as `CANVAS_TOKEN_UT`, matching what each provider already reads.
 
 ## Provider wiring
 A provider's environment and `.env` still win, so a key keeps working where it is until it is migrated.
 - **Python providers with their own environment** (Canvas, Slack, Google's OAuth helper) import `credentials_core` from the sibling folder and call `provider_value(NAME)`. Their environments include `keyring` for the backup.
-- **Bash providers** (Trello, Odoo) source `scripts/credentials.sh` and call `agent_hands_credentials_reexec NAME... -- COMMAND...` after loading their `.env`. When a name is missing it re-runs the command once through `run --allow-missing`, marked with `AGENT_HANDS_CREDENTIALS_FILLED=1` so it never loops.
-- **Python providers on the system interpreter** (Eventbrite) call `reexec_with([NAME])`, the same re-run in Python.
+- **Bash providers** (Trello, Odoo, Penpot's MCP launcher and check) source `scripts/credentials.sh` and call `agent_hands_credentials_reexec NAME... -- COMMAND...` after loading their `.env`. When a name is missing it re-runs the command once through `run --allow-missing`, marked with `AGENT_HANDS_CREDENTIALS_FILLED=1` so it never loops.
+- **Python providers on the system interpreter** (Eventbrite, Penpot's backend commands) call `reexec_with([NAME])`, the same re-run in Python.
 
 Provider tests set `AGENT_HANDS_CREDENTIALS_FILLED=1` or replace the lookup, so they never reach the real store.
 
@@ -51,14 +50,22 @@ Provider tests set `AGENT_HANDS_CREDENTIALS_FILLED=1` or replace the lookup, so 
 
 The backup is the OS credential store through the `keyring` library (Keychain on macOS), never a plain-text file. A machine has a backup copy of a key once it has looked it up or run `sync`. If the Infisical account itself were lost, each machine's backup copies remain, and most providers can issue a new key.
 
-The backup is the OS credential store through the `keyring` library (Keychain on macOS), never a plain-text file. A machine has a backup copy of a key once it has looked it up or run `sync`. If the Infisical account itself were lost, each machine's backup copies remain, and most providers can issue a new key.
-
 Provider code that produces a new value itself, such as a renewed token, saves it with `Store.save`. With Infisical, the value is passed to the CLI as `NAME=@file` through an owner-only temporary file that is removed afterwards, the CLI's output is discarded, the value is read back before it counts as saved, and the backup copy is refreshed. Without Infisical it goes to the OS credential store. A write that times out is reported as `infisical_write_uncertain`.
 
 Settings live at `~/.agent-hands/credentials/config/settings.json`, overridden by `AGENT_HANDS_CREDENTIALS_CONFIG`. They hold only non-secret values: the Infisical project ID, environment, folder path, domain and the Linux terminal prefix. Infisical's own login session is kept by its CLI.
 
+## Set up a machine
+[setup-agent-hands](../setup-agent-hands/SKILL.md) runs this once per machine before any provider setup; it is safe to repeat, so the same steps reconcile a machine that is already set up. Check each step's state and act only on what is missing.
+1. Confirm uv, then run `status`. It shows the mode, whether the `infisical` CLI is installed and the backup's backend.
+2. Ask whether the user has an Infisical account with a project for Agent Hands, or wants one; a new user creates both on Infisical's website. Without one, keyring-only mode needs nothing more; mention that each machine then holds its own keys.
+3. With an account: when the CLI is missing, install it from [Infisical's CLI install guide](https://infisical.com/docs/cli/overview) for the actual platform, within the user's setup authorization. When `status` shows no settings, ask the user for the project ID from the project's settings page and run `configure --project-id ID`, previewing before `--execute`. The project ID is not secret, but it stays in the private settings file, never in a repository. On Linux, ask which terminal app to open for prompts and set `--terminal`.
+4. Run `login` when a lookup or `check` reports `infisical_login_required`; the user signs in through the browser.
+5. Run `sync` so the backup holds every key, then `check` the names the selected providers need. Missing names are added in each provider's own setup.
+
+A key that still sits in a provider's `.env` keeps working. Offer `migrate` for it: preview, then `--execute --remove` once the user agrees.
+
 ## Adding a key
-Run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. The key goes to Infisical when it is configured, otherwise to this machine's OS credential store. Only the outcome comes back to the agent. The human can also add the key on Infisical's website. Then `check` the name.
+Provider setup skills own which keys they need and how the user gets them; they hand off here to store each one. Run `prompt NAME`. On macOS and Windows a dialog appears; on Linux a new terminal window opens with a hidden prompt that saves the key itself. The key goes to Infisical when it is configured, otherwise to this machine's OS credential store. Only the outcome comes back to the agent. The human can also add the key on Infisical's website. Then `check` the name.
 
 ## Limits
-Canvas, Slack, Trello, Odoo and Eventbrite fall back to this store when a key is missing from the environment and their `.env`. Google keeps its refresh tokens and OAuth client here when Infisical is configured. Microsoft's Graph PowerShell sign-in already lives in the OS credential store, one sign-in per machine. Reads, login, not-found handling, a write with read-back, and removal of the backup copy after a key is deleted in Infisical have been checked against a real account with CLI 0.45.17, using a synthetic value; the other cases are tested against a fake CLI. Keys are written as shared secrets; the CLI's `secrets delete` defaults to personal secrets, so deleting one by hand needs `--type shared`. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.
+Canvas, Slack, Trello, Odoo, Eventbrite and Penpot fall back to this store when a key is missing from the environment and their `.env`. Google keeps its refresh tokens and OAuth client here when Infisical is configured. Microsoft's Graph PowerShell sign-in already lives in the OS credential store, one sign-in per machine. Reads, login, not-found handling, a write with read-back, and removal of the backup copy after a key is deleted in Infisical have been checked against a real account with CLI 0.45.17, using a synthetic value; the other cases are tested against a fake CLI. Keys are written as shared secrets; the CLI's `secrets delete` defaults to personal secrets, so deleting one by hand needs `--type shared`. An agent that can run commands as the user could still run a provider with these keys; this keeps keys out of agent-visible output in normal use, not out of reach of a misbehaving agent.
