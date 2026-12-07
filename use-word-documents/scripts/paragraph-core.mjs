@@ -14,9 +14,9 @@ export function validateResolutionTargets(snapshot,spec){
 
   const raw=snapshot.review?.comments?.comments?.comment,comments=Array.isArray(raw)?raw:raw?[raw]:[];
   const text=node=>typeof node==='string'?node:Array.isArray(node)?node.map(text).join(''):node&&typeof node==='object'?Object.entries(node).filter(([k])=>!k.startsWith('@_')).map(([k,v])=>(k==='t'||k==='#text')?text(v):typeof v==='object'?text(v):'').join(''):'';
-  for(const target of spec.resolveComments||[]){const matches=comments.filter(c=>c['@_id']===target.id&&c['@_author']===target.authorName&&normalized(text(c)).trim()===normalized(target.content).trim());if(matches.length!==1||snapshot.commentStates[target.id])fail('stale_comment','The saved comment differs or is already resolved.');}
+  for(const target of spec.resolveComments||(spec.replyComment?[spec.replyComment]:[])){const matches=comments.filter(c=>c['@_id']===target.id&&c['@_author']===target.authorName&&normalized(text(c)).trim()===normalized(target.content).trim());if(matches.length!==1||snapshot.commentStates[target.id]||snapshot.commentParents?.[target.id])fail('stale_comment','The saved comment differs or is already resolved.');}
 }
-export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false, includeTrackedText=false, includeSpacing=false) {
+export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeeting=false, includePictures=false, includeTrackedText=false, includeSpacing=false, includeCommentParents=false) {
   let size=0;
   const entries=unzipSync(new Uint8Array(bytes),{filter:e=>{size+=e.originalSize;if(size>64000000||e.originalSize<0)fail('oversized_document','DOCX exceeds the readback bound.');return true;}});
   const parse=file=>{const xml=strFromU8(entries[file]);if(/<!DOCTYPE|<!ENTITY/.test(xml)||XMLValidator.validate(xml)!==true)fail('invalid_document','Invalid XML.');return new XMLParser({preserveOrder:true,removeNSPrefix:true,ignoreAttributes:false,trimValues:false,parseTagValue:false}).parse(xml);};
@@ -76,10 +76,15 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
   walk(body,true);
   const rels={};if(entries['word/_rels/document.xml.rels'])for(const n of parse('word/_rels/document.xml.rels').find(x=>x.Relationships)?.Relationships||[])if(n.Relationship)rels[n[':@']['@_Id']]=n[':@'];
   const media={};for(const [p,data] of Object.entries(entries))if(p.startsWith('word/media/'))media[p]=createHash('sha256').update(data).digest('hex');
-  const commentStates={};
+  const commentStates={},commentParents={};
   if(entries['word/comments.xml']){
     const comments=parse('word/comments.xml').find(x=>x.comments)?.comments||[];
     const states=entries['word/commentsExtended.xml']?(parse('word/commentsExtended.xml').find(x=>x.commentsEx)?.commentsEx||[]):[];
+    const commentIds=new Map(comments.filter(n=>n.comment).map(n=>[n.comment.filter(x=>x.p).at(-1)?.[':@']?.['@_paraId'],n[':@']['@_id']]));
+    for(const state of states.filter(n=>n.commentEx)){
+      const attributes=state[':@'];
+      if(attributes?.['@_paraIdParent'])commentParents[commentIds.get(attributes['@_paraId'])]=commentIds.get(attributes['@_paraIdParent']);
+    }
     for(const n of comments.filter(n=>n.comment)){const ps=n.comment.filter(x=>x.p),pid=ps.at(-1)?.[':@']?.['@_paraId'];const state=states.find(x=>x.commentEx&&x[':@']?.['@_paraId']===pid);commentStates[n[':@']['@_id']]=['1','true'].includes(state?.[':@']?.['@_done']);}
   }
   const unsafeBody=/<(?:\w+:)?(?:sdt|object|drawing|fldChar|fldSimple|del|moveFrom|moveTo)\b/.test(strFromU8(entries['word/document.xml']));
@@ -90,7 +95,7 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
     return {...picture,path,digest};
   });
   const tracked=includeTrackedText?trackedSnapshot(body,entries['word/settings.xml']?parse('word/settings.xml'):[]):undefined;
-  return {unsafeBody,all,direct,anchors,...(tracked?{tracked}:{}),links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates,...(includeLinkPositions||includeMeeting?{linkPositions}:{}),...(includeMeeting?{meetingParagraphs}:{}),...(includePictures?{pictures:pictureEvidence}:{})};
+  return {unsafeBody,all,direct,anchors,...(tracked?{tracked}:{}),links:links.map(l=>({text:l.text,address:rels[l.id]?.['@_Target']})),media,review:commentEvidence(bytes),commentStates,...(includeCommentParents?{commentParents}:{}),...(includeLinkPositions||includeMeeting?{linkPositions}:{}),...(includeMeeting?{meetingParagraphs}:{}),...(includePictures?{pictures:pictureEvidence}:{})};
 }
 const revisionKinds=new Set(['ins','del','moveFrom','moveTo','moveFromRangeStart','moveFromRangeEnd','moveToRangeStart','moveToRangeEnd','pPrChange','rPrChange','sectPrChange','tblPrChange','tblGridChange','trPrChange','tcPrChange','numberingChange','cellIns','cellDel','cellMerge']);
 function trackedSnapshot(body,settings) {
@@ -224,12 +229,31 @@ export function verifyParagraphs(before,after,spec,mode) {
     if(row.inserted&&(!saved?.bullet||saved.directFont||![undefined,'Normal','ListParagraph'].includes(saved.style)))
       issues.push('native default-style bullet missing at paragraph '+index);
   });
+  let savedReview=after.review;
+  const savedStates={...after.commentStates};
+  const savedParents={...after.commentParents};
+  if(spec.replyComment){
+    const raw=after.review.comments?.comments?.comment;
+    const comments=Array.isArray(raw)?raw:raw?[raw]:[];
+    const added=comments.filter(comment=>!Object.hasOwn(before.commentStates,comment['@_id']));
+    const reply=added[0];
+    if(added.length!==1||savedParents[reply['@_id']]!==spec.replyComment.id||
+      normalized(insertionText(reply))!==normalized(spec.replyComment.text))issues.push('comment reply differs');
+    else {
+      const existing=comments.filter(comment=>comment!==reply);
+      const beforeWasArray=Array.isArray(before.review.comments?.comments?.comment);
+      savedReview={...after.review,comments:{...after.review.comments,comments:{...after.review.comments.comments,comment:beforeWasArray?existing:existing[0]}}};
+      delete savedStates[reply['@_id']];
+      delete savedParents[reply['@_id']];
+    }
+    if(JSON.stringify(savedParents)!==JSON.stringify(before.commentParents))issues.push('existing comment thread relationships changed');
+  }
   const commentsPreserved=spec.trackChanges!==undefined
     ? sameReviewEvidence({...expectedReview,insertions:[]},{...after.review,insertions:[]})
-    : sameReviewEvidence(expectedReview,after.review);
+    : sameReviewEvidence(expectedReview,savedReview);
   if(!commentsPreserved)issues.push('comment or tracked insertion changed');
   const expectedComments={...before.commentStates};for(const c of spec.resolveComments||[])expectedComments[c.id]=true;
-  if(JSON.stringify(expectedComments)!==JSON.stringify(after.commentStates||{}))issues.push('comment resolution differs');
+  if(JSON.stringify(expectedComments)!==JSON.stringify(savedStates))issues.push('comment resolution differs');
   if(JSON.stringify(before.anchors)!==JSON.stringify(after.anchors))issues.push('comment anchors changed');
   for(const edit of spec.paragraphs.filter(x=>x.spacing)){
     const prior=before.meetingParagraphs?.find(row=>row.position[mode]===edit.index);

@@ -2,7 +2,13 @@
 globalThis.AgentHandsParagraphs = (() => {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
   function validate(spec) {
-    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','acceptInsertions','replaceBody','meeting','trackChanges','bulletLists','remove'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
+    if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','replyComment','acceptInsertions','replaceBody','meeting','trackChanges','bulletLists','remove'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
+    if(spec.replyComment!==undefined){
+      const reply=spec.replyComment;
+      const fields=['id','content','authorName','text'];
+      if(!reply||Object.keys(reply).some(key=>!fields.includes(key))||fields.some(key=>typeof reply[key]!=='string'||!reply[key].trim()||reply[key].length>12000)||/[\x00-\x1f]/.test(reply.text))fail('invalid_comment_reply');
+      if(Object.keys(spec).some(key=>!['paragraphs','links','append','replyComment'].includes(key))||spec.paragraphs.length||spec.links.length||spec.append.length)fail('mixed_comment_reply');
+    }
     if(spec.resolveComments!==undefined && (!Array.isArray(spec.resolveComments)||spec.resolveComments.length>30||new Set(spec.resolveComments.map(c=>c.id)).size!==spec.resolveComments.length||spec.resolveComments.some(c=>!c||Object.keys(c).some(k=>!['id','content','authorName'].includes(k))||['id','content','authorName'].some(k=>typeof c[k]!=='string'||!c[k]||c[k].length>12000))))fail('invalid_comment_resolution');
     if(spec.acceptInsertions!==undefined && (!Array.isArray(spec.acceptInsertions)||!spec.acceptInsertions.length||spec.acceptInsertions.length>20||spec.acceptInsertions.some(x=>!x||Object.keys(x).some(k=>!['id','author','date','text'].includes(k))||['id','author','date','text'].some(k=>typeof x[k]!=='string')||!x.id||!x.author||!Number.isFinite(Date.parse(x.date))||x.text.length>12000)||new Set(spec.acceptInsertions.map(x=>x.id)).size!==spec.acceptInsertions.length))fail('invalid_insertion_acceptance');
     if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
@@ -91,9 +97,10 @@ globalThis.AgentHandsParagraphs = (() => {
       }
       if(spec.replaceBody){const comments=context.document.body.getComments(),changes=context.document.body.getTrackedChanges();comments.load('items/id');changes.load('items/type');await context.sync();if(comments.items.length||changes.items.length)fail('reviewed_body_replacement_refused');}
       const resolved=[];
-      if(spec.resolveComments?.length){
+      let replyTarget;
+      if(spec.resolveComments?.length||spec.replyComment){
         const comments=context.document.body.getComments();comments.load('items/id,items/content,items/authorName,items/resolved');await context.sync();
-        for(const requested of spec.resolveComments){const matches=comments.items.filter(c=>normalize(c.content).replace(/\s/g,'')===normalize(requested.content).replace(/\s/g,'')&&c.authorName===requested.authorName);if(matches.length!==1||matches[0].resolved)fail('stale_comment');resolved.push(matches[0]);}
+        for(const requested of spec.resolveComments||[spec.replyComment]){const matches=comments.items.filter(c=>normalize(c.content).replace(/\s/g,'')===normalize(requested.content).replace(/\s/g,'')&&c.authorName===requested.authorName);if(matches.length!==1||matches[0].resolved)fail('stale_comment');if(spec.replyComment)replyTarget=matches[0];else resolved.push(matches[0]);}
       }
       const targets=[], replacements=[], inlineLinks=[], pictures=[];
       const findLinkText=(p,text)=>p.getRange('Content').search(text.replace(/\^/g,'^^'),{matchCase:true,matchWildcards:false,matchWholeWord:false,ignorePunct:false,ignoreSpace:false});
@@ -190,6 +197,7 @@ globalThis.AgentHandsParagraphs = (() => {
       }
       for(const l of links)l.range.hyperlink=l.address;
       for(const x of spec.append)format(context.document.body.insertParagraph(x.text,'End'),x.format);
+      if(replyTarget)replyTarget.reply(spec.replyComment.text);
       for(const c of resolved)c.resolved=true;
       for(const {image,png,alt,width,height} of pictures){
         const replacement=image.getRange('Whole').insertInlinePictureFromBase64(png,'Replace');

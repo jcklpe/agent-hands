@@ -151,3 +151,24 @@ test('section lists preserve human paragraphs and require native bullets with de
   assert.match(verifyParagraphs(before,after,edit,'direct').issues.join(' '),/default-style bullet/);
   assert.throws(()=>validate({...edit,remove:[{index:2,before:'Actions'}]}),/invalid_bullet_list_edit/);
 });
+
+test('a reply must save under its selected thread while retaining existing review evidence',()=>{
+  const spec=validate({paragraphs:[],links:[],append:[],replyComment:{
+    id:'1',authorName:'Reviewer',content:'Check this.',text:'Checked against the source.',
+  }});
+  const makeSnapshot=(replyParent,replyText=spec.replyComment.text)=>{
+    const parent='<w:comment w:id="1" w:author="Reviewer"><w:p w14:paraId="00000001"><w:r><w:t>Check this.</w:t></w:r></w:p></w:comment>';
+    const reply=replyParent?'<w:comment w:id="2" w:author="Editor"><w:p w14:paraId="00000002"><w:r><w:t>'+replyText+'</w:t></w:r></w:p></w:comment>':'';
+    const extended=replyParent?'<w15:commentEx w15:paraId="00000002" w15:paraIdParent="'+replyParent+'"/>':'';
+    return paragraphSnapshot(zipSync({
+      'word/document.xml':strToU8('<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>Unchanged</w:t></w:r></w:p></w:body></w:document>'),
+      'word/comments.xml':strToU8('<w:comments xmlns:w="urn:w" xmlns:w14="urn:w14">'+parent+reply+'</w:comments>'),
+      'word/commentsExtended.xml':strToU8('<w15:commentsEx xmlns:w15="urn:w15">'+extended+'</w15:commentsEx>'),
+    }),false,false,false,false,false,true);
+  };
+  const before=makeSnapshot();
+  assert.equal(verifyParagraphs(before,makeSnapshot('00000001'),spec,'direct').status,'saved_paragraphs_verified');
+  assert.match(verifyParagraphs(before,makeSnapshot('00000003'),spec,'direct').issues.join(' '),/comment reply differs/);
+  assert.match(verifyParagraphs(before,makeSnapshot('00000001','Different'),spec,'direct').issues.join(' '),/comment reply differs/);
+  assert.throws(()=>validate({...spec,resolveComments:[]}),/mixed_comment_reply/);
+});
