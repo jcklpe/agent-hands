@@ -65,9 +65,12 @@ _gmail_create_draft() (
     shift
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --to|--cc|--bcc|--subject|--body-file|--attach)
+            --to|--cc|--bcc|--subject|--body-file|--body-html-file|--attach)
                 [ -n "${2:-}" ] || { _google_error 'Missing draft option value'; return 1; }
                 args+=("$1" "$2"); shift 2 ;;
+            --from)
+                [ -n "${2:-}" ] || { _google_error 'Missing --from email'; return 1; }
+                args+=(--from-email "$2"); shift 2 ;;
             --reply-to-message) [ -n "${2:-}" ] || return 1; reply="$2"; shift 2 ;;
             --execute) execute=1; shift ;;
             --allow-draft-write) allow=1; shift ;;

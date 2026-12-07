@@ -98,6 +98,33 @@ jq -e '.message | has("threadId") | not' "$WORK/draft-request.json" >/dev/null |
 grep -Fx 'Review: https://mail.google.com/mail/u/?authuser=person%40example.com#drafts/t-new' "$WORK/new-draft" >/dev/null || fail 'new draft link ignored returned thread ID'
 unset CREATED_THREAD
 
+##- HTML draft bodies build multipart/alternative MIME with sanitized links and optional From alias.
+cat > "$WORK/body.html" <<'HTML'
+<p>Hello <a href="https://example.org/docs" onclick="evil()">docs</a>.</p>
+<ul><li>First</li><li>Second</li></ul>
+<script>alert('xss')</script>
+HTML
+CREATED_THREAD=t-html
+_gmail_create_draft example --to recipient@example.com --from alias@example.org --subject 'HTML Review' --body-file "$WORK/body.txt" --body-html-file "$WORK/body.html" --execute --allow-draft-write > "$WORK/html-draft"
+grep -Fx 'Review: https://mail.google.com/mail/u/?authuser=person%40example.com#drafts/t-html' "$WORK/html-draft" >/dev/null || fail 'HTML draft link missing'
+"$GOOGLE_PYTHON" - "$WORK/draft-request.json" <<'PY'
+import base64, email, json, sys
+raw = json.loads(open(sys.argv[1]).read())['message']['raw']
+msg = email.message_from_bytes(base64.urlsafe_b64decode(raw + '==='))
+assert msg['From'] == 'alias@example.org', msg['From']
+assert msg.get_content_type() == 'multipart/alternative', msg.get_content_type()
+parts = {p.get_content_type(): p.get_payload(decode=True).decode() for p in msg.get_payload()}
+assert 'text/plain' in parts and 'text/html' in parts, parts.keys()
+html = parts['text/html']
+assert 'href="https://example.org/docs"' in html, html
+assert 'onclick' not in html and '<script' not in html and "alert('xss')" not in html, html
+assert '<ul><li>First</li><li>Second</li></ul>' in html, html
+PY
+unset CREATED_THREAD
+printf '<p><a href="javascript:alert(1)">bad</a></p>\n' > "$WORK/bad.html"
+expect_fail _gmail_create_draft example --to recipient@example.com --subject 'Bad HTML' --body-file "$WORK/body.txt" --body-html-file "$WORK/bad.html"
+grep -F 'https://, http://, or mailto:' "$WORK/err" >/dev/null || fail 'unsafe HTML scheme error missing'
+
 ##- A success response and its readback must agree on draft/message/thread identity and content.
 for corruption in id message body sent; do
     case "$corruption" in id) READBACK_ID=wrong ;; message) READBACK_MESSAGE=wrong ;; *) TAMPER_READBACK="$corruption" ;; esac

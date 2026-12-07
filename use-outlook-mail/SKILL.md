@@ -49,6 +49,7 @@ A durable dispatch record prevents duplicate creation, including after failed ac
 Stateful draft tests cover plain and styled signatures, CSS rejection, quote preservation, stripped-style refusal and no-replay recovery; shared provider-boundary tests also pass. An authorized macOS test with existing Graph PowerShell access created one native reply, verified its unsent state and preserved source, and confirmed that server-side stale-ETag rejection retained a newer draft edit. The temporary test edit was conditionally restored and independently verified. Stored paragraphs, Unicode, supplied synthetic signature and native quotation passed readback; the user confirmed the draft looked correct in Outlook. This live evidence establishes the tested plain-text reply case, not styled-signature rendering, live reply-all behavior, recipient-side threading or broader tenant/platform acceptance. Nothing was sent.
 
 ## New unsent messages and local attachments
+Use `use-outlook-mail` only for explicit Outlook mailboxes (such as UT Austin `ut`). When a personal, professional, or custom-domain Gmail/forwarder address is requested, route through [`use-gmail`](../use-gmail/SKILL.md) instead, and **never invoke `open "mailto:..."`** (OS `mailto:` handlers often launch Outlook Web for non-UT addresses).
 ```sh
 bash scripts/mail new-draft example --subject 'Review materials' --body-file /private/message.txt --to reader@example.com --signature-file /private/signature.json
 bash scripts/mail draft-apply example --plan OPERATION_ID --hash PREVIEW_SHA256 --execute --allow-draft
