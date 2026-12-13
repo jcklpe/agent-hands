@@ -26,11 +26,13 @@ For compact planning output, add `--compact --start-at INSTANT --tz IANA_ZONE`. 
 
 ## Create and update
 ```sh
-bash scripts/calendar create-event example --title 'Example meeting' --start 2030-01-02T09:00 --tz Etc/UTC --attendee person@example.com
+bash scripts/calendar create-event example --title 'Example meeting' --start 2030-01-02T09:00 --tz Etc/UTC --attendee person@example.com --meet
 bash scripts/calendar update-event example --event EVENT_ID --location 'Example room'
 bash scripts/calendar update-event example --event INSTANCE_ID --series --transparency transparent --popup-minutes 0
 ```
 These preview by default. `--execute` requires the configured write opt-in and a writable calendar; it does not substitute for the user's authorization. `--notify` changes `sendUpdates` from `none` to `all`, so use it only when attendee notifications are intended. No delete operation or generic API escape hatch is exposed.
+
+Use `create-event --meet` to request a new Google Meet conference on a calendar that supports it. The command reads the created event back and prints its video link. If Google takes longer than the readback window or rejects the conference, the command reports a partial result with the event ID. Inspect that event before retrying.
 
 Times accept `YYYY-MM-DD` for all-day events or `YYYY-MM-DDTHH:MM` for timed events. Missing end defaults to one day (exclusive all-day end) or one hour. Timed events use `--tz` or a successfully read target calendar zone; failed lookup stops rather than guessing. Attendees must be explicit email addresses. Resolve names separately and confirm the exact addresses; no private nickname map or automatic contact selection is loaded.
 

@@ -55,6 +55,42 @@ expect_failure _calendar_create_event --title Example --start 2030-01-02 --execu
 jq '.accounts[0].calendar.write_enabled=true' "$WORK/google-accounts.json" > "$WORK/enabled.json"
 GOOGLE_ACCOUNTS_PATH=enabled.json _calendar_create_event --title Example --start 2030-01-02 --execute > /dev/null
 grep -F 'sendUpdates=none' "$WORK/transport" >/dev/null
+if grep -qF 'conferenceDataVersion' "$WORK/transport"; then exit 1; fi
+(
+    meet_read_count="$WORK/meet-reads"
+    meet_transport="$WORK/meet-write"
+    _calendar_get() {
+        [ "$1" = /calendars/primary/events/example-event ] || return 1
+        printf 'read\n' >> "$meet_read_count"
+        if [ "${MEET_FAIL:-0}" = 1 ]; then
+            printf '%s' '{"id":"example-event","conferenceData":{"createRequest":{"status":{"statusCode":"failure"}}}}'
+        elif [ "$(wc -l < "$meet_read_count" | tr -d ' ')" = 1 ]; then
+            printf '%s' '{"id":"example-event","conferenceData":{"createRequest":{"status":{"statusCode":"pending"}}}}'
+        else
+            printf '%s' '{"id":"example-event","conferenceData":{"entryPoints":[{"entryPointType":"video","uri":"https://meet.google.com/abc-defg-hij"}]}}'
+        fi
+    }
+    curl() {
+        [ "$1" = -fsS ] && [ "$2" = -X ] && [ "$3" = POST ] || return 1
+        [ "$4" = 'https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all&conferenceDataVersion=1' ] || return 1
+        printf '%s\n' "${10}" >> "$meet_transport"
+        printf '%s' '{"id":"example-event"}'
+    }
+    meet_args=(--title Example --start 2030-01-02T09:00 --tz Etc/UTC --meet --notify --attendee person@example.com)
+    GOOGLE_ACCOUNTS_PATH=enabled.json _calendar_create_event "${meet_args[@]}" > "$WORK/preview"
+    grep -F 'Conference: new Google Meet' "$WORK/preview" >/dev/null
+    [ ! -e "$meet_transport" ]
+    [ ! -e "$meet_read_count" ]
+    GOOGLE_ACCOUNTS_PATH=enabled.json _calendar_create_event "${meet_args[@]}" --execute > "$WORK/verified"
+    grep -Fx 'Google Meet: https://meet.google.com/abc-defg-hij' "$WORK/verified" >/dev/null
+    [ "$(wc -l < "$meet_read_count" | tr -d ' ')" = 2 ]
+    [ "$(wc -l < "$meet_transport" | tr -d ' ')" = 1 ]
+    jq -e '.conferenceData.createRequest | .conferenceSolutionKey.type == "hangoutsMeet" and (.requestId | length > 0)' "$meet_transport" >/dev/null
+    MEET_FAIL=1 GOOGLE_ACCOUNTS_PATH=enabled.json expect_failure _calendar_create_event "${meet_args[@]}" --execute
+    grep -F 'PARTIAL: event example-event was created' "$WORK/error" >/dev/null
+    grep -F 'Google rejected the conference request' "$WORK/error" >/dev/null
+    jq -se 'map(.conferenceData.createRequest.requestId) | length == 2 and (unique | length == 2)' "$meet_transport" >/dev/null
+)
 GOOGLE_ACCOUNTS_PATH=enabled.json _google_account_scopes example > "$WORK/scopes"
 grep -Fx 'https://www.googleapis.com/auth/calendar.events' "$WORK/scopes" >/dev/null
 _calendar_export --data --from 2030-01-01T00:00:00Z --to 2030-02-01T00:00:00Z --output "$WORK/google.json" > /dev/null

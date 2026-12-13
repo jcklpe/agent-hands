@@ -9,7 +9,7 @@ calendar list-calendars ALIAS
 calendar find ALIAS QUERY [--calendar ID] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--json]
 calendar export ALIAS --output FILE [--calendar ID] [--from YYYY-MM-DD --to YYYY-MM-DD] [--compact --start-at INSTANT --tz ZONE]
 calendar export-data ALIAS --from INSTANT --to INSTANT --output FILE [--calendar ID]
-calendar create-event ALIAS --title TEXT --start DATE_OR_DATETIME [options] [--execute]
+calendar create-event ALIAS --title TEXT --start DATE_OR_DATETIME [--meet] [options] [--execute]
 calendar update-event ALIAS --event ID [options] [--series] [--replace-attendees] [--execute]
 Event options: --calendar ID --end DATE_OR_DATETIME --tz IANA_ZONE --location TEXT --desc TEXT --desc-file FILE --attendee EMAIL (repeatable) --recurrence RULE (repeatable) --transparency transparent|opaque --popup-minutes 0..40320 --notify
 Writes preview by default, require configured writable IDs, and send no attendee updates unless --notify. Executed writes also require calendar.write_enabled. No delete command. Attendee names must be resolved separately.

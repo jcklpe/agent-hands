@@ -9,6 +9,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -113,6 +114,7 @@ def main(argv):
     parser.add_argument("--description")
     parser.add_argument("--transparency", choices=("transparent", "opaque"), help="transparent = Free; opaque = Busy; omitted preserves defaults/current value")
     parser.add_argument("--popup-minutes", type=popup_minutes, help="one popup reminder 0..40320 minutes before start; replaces event reminder overrides")
+    parser.add_argument("--meet", action="store_true", help="request a new Google Meet conference")
     parser.add_argument("--attendee", action="append", default=[], dest="attendees")
     parser.add_argument(
         "--recurrence",
@@ -141,6 +143,14 @@ def main(argv):
     if start_obj is not None:
         body["start"] = start_obj
         body["end"] = end_obj
+
+    if args.meet:
+        body["conferenceData"] = {
+            "createRequest": {
+                "requestId": str(uuid4()),
+                "conferenceSolutionKey": {"type": "hangoutsMeet"},
+            }
+        }
 
     if args.attendees:
         body["attendees"] = [{"email": email} for email in args.attendees]

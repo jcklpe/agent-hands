@@ -309,9 +309,31 @@ _calendar_verify_event_settings() {
     jq -n --argjson expected "$expected" --argjson event "$readback" '{expected: $expected, event: $event}' | _calendar_write_helper verify-settings
 }
 
+_calendar_verify_meet() {
+    local calendar_encoded="$1" event_id="$2" event_encoded readback status link delay
+    event_encoded="$(_calendar_urlencode "$event_id")" || return 1
+    for delay in 0 1 2 4 8; do
+        [ "$delay" -eq 0 ] || sleep "$delay"
+        readback="$(_calendar_get "/calendars/${calendar_encoded}/events/${event_encoded}")" || return 1
+        jq -e --arg id "$event_id" '.id == $id' <<< "$readback" >/dev/null || return 1
+        status="$(jq -r '.conferenceData.createRequest.status.statusCode // empty' <<< "$readback")" || return 1
+        [ "$status" != "failure" ] || { _google_error "Google rejected the conference request"; return 1; }
+        link="$(jq -r '
+            [.hangoutLink, (.conferenceData.entryPoints[]? | select(.entryPointType == "video") | .uri)]
+            | map(strings | select(startswith("https://meet.google.com/"))) | first // empty
+        ' <<< "$readback")" || return 1
+        if [ -n "$link" ]; then
+            _google_say "Google Meet: $link"
+            return 0
+        fi
+    done
+    _google_error "Google Meet link did not appear during readback"
+    return 1
+}
+
 _calendar_create_event() {
     local calendar_id="primary" title="" start="" end="" tz="" location="" desc="" desc_file=""
-    local notify=0 execute=0 encoded body send_updates created created_id
+    local notify=0 execute=0 meet=0 encoded body send_updates created created_id endpoint
     local transparency="" popup_minutes=""
     local attendees_raw=() build_args=() recurrence_rules=()
 
@@ -329,6 +351,7 @@ _calendar_create_event() {
             --recurrence) [ -n "${2:-}" ] || { _google_error "--recurrence requires an RRULE line"; return 1; }; recurrence_rules+=("$2"); shift 2 ;;
             --transparency) [ -n "${2:-}" ] || { _google_error "--transparency requires transparent (Free) or opaque (Busy)"; return 1; }; transparency="$2"; shift 2 ;;
             --popup-minutes) [ -n "${2:-}" ] || { _google_error "--popup-minutes requires 0..40320"; return 1; }; popup_minutes="$2"; shift 2 ;;
+            --meet) meet=1; shift ;;
             --notify) notify=1; shift ;;
             --execute) execute=1; shift ;;
             --dry-run) execute=0; shift ;;
@@ -362,6 +385,7 @@ _calendar_create_event() {
     fi
 
     build_args=(build-event --title "$title" --start "$start")
+    [ "$meet" -eq 0 ] || build_args+=(--meet)
     [ -n "$end" ] && build_args+=(--end "$end")
     [ -n "$tz" ] && build_args+=(--tz "$tz")
     [ -n "$location" ] && build_args+=(--location "$location")
@@ -387,6 +411,7 @@ _calendar_create_event() {
     _google_say "End: ${end:-<default>}"
     [ -n "$tz" ] && _google_say "Time zone: $tz"
     _google_say "Location: ${location:-<none>}"
+    [ "$meet" -eq 0 ] || _google_say "Conference: new Google Meet"
     _google_say "Transparency: ${transparency:-<default: opaque/Busy>}"
     if [ -n "$popup_minutes" ]; then
         _google_say "Popup reminder: $popup_minutes minutes before start (replaces event reminders)"
@@ -409,10 +434,16 @@ _calendar_create_event() {
     fi
 
     encoded="$(_calendar_urlencode "$calendar_id")" || return 1
-    created="$(_calendar_write POST "/calendars/${encoded}/events?sendUpdates=${send_updates}" "$body")" || return 1
+    endpoint="/calendars/${encoded}/events?sendUpdates=${send_updates}"
+    [ "$meet" -eq 0 ] || endpoint+="&conferenceDataVersion=1"
+    created="$(_calendar_write POST "$endpoint" "$body")" || return 1
     created_id="$(printf '%s' "$created" | jq -r '.id // empty')"
     [ -n "$created_id" ] || { _google_error 'PARTIAL: create response did not identify an event; inspect the calendar before retrying'; return 1; }
     _google_say "Created event: $(printf '%s' "$created" | jq -r '.htmlLink // .id // "(unknown)"')"
+    if [ "$meet" -eq 1 ] && ! _calendar_verify_meet "$encoded" "$created_id"; then
+        _google_error "PARTIAL: event $created_id was created on $calendar_id, but its Google Meet link was not verified. Inspect the existing event before retrying."
+        return 1
+    fi
     if [ -n "$transparency" ] || [ -n "$popup_minutes" ]; then
         if [ -z "$created_id" ] || ! _calendar_verify_event_settings "$encoded" "$created_id" "$body"; then
             _google_error "PARTIAL: create accepted but requested settings were not verified (calendar $calendar_id, event ${created_id:-unknown}). Inspect the event before retrying; do not create it again automatically."
