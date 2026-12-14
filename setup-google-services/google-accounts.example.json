@@ -17,7 +17,8 @@
       "drive": {
         "enabled": false,
         "write_enabled": false,
-        "rename_enabled": false
+        "rename_enabled": false,
+        "restore_enabled": false
       },
       "contacts": {
         "enabled": false
@@ -27,7 +28,8 @@
         "row_limit": 200
       },
       "slides": {
-        "enabled": false
+        "enabled": false,
+        "write_enabled": false
       },
       "calendar": {
         "enabled": false,

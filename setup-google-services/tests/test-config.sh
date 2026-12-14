@@ -11,6 +11,10 @@ _google_accounts_ready
 [ "$(_google_account_scopes example)" = 'https://www.googleapis.com/auth/documents.readonly' ]
 jq '.accounts[0].drive.enabled = true | .accounts[0].drive.rename_enabled = true' "$WORK/google-accounts.json" > "$WORK/rename.json"
 GOOGLE_ACCOUNTS_PATH=rename.json _google_account_scopes example | grep -qx 'https://www.googleapis.com/auth/drive.metadata'
+jq '.accounts[0].slides.enabled = true | .accounts[0].slides.write_enabled = false' "$WORK/google-accounts.json" > "$WORK/slides-ro.json"
+GOOGLE_ACCOUNTS_PATH=slides-ro.json _google_account_scopes example | grep -qx 'https://www.googleapis.com/auth/presentations.readonly'
+jq '.accounts[0].slides.enabled = true | .accounts[0].slides.write_enabled = true' "$WORK/google-accounts.json" > "$WORK/slides-rw.json"
+GOOGLE_ACCOUNTS_PATH=slides-rw.json _google_account_scopes example | grep -qx 'https://www.googleapis.com/auth/presentations'
 (cd / && bash "$AUTH/scripts/authorize" check >/dev/null)
 printf '%s\n' 'GOOGLE_ACCOUNTS_PATH=$(touch MUST_NOT_EXIST)' > "$WORK/.env"
 _google_load_env

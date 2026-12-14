@@ -5,10 +5,52 @@ source "$GOOGLE_SLIDES_DIR/../setup-google-services/scripts/client.sh"
 source "$GOOGLE_SLIDES_DIR/scripts/operations.sh"
 case "${1:---help}" in
     --help|-h|help)
-        printf '%s\n' 'slides outline ALIAS FILE_URL_OR_ID [--json]' 'slides read ALIAS FILE_URL_OR_ID [--slide NUMBER ...] [--json]' 'outline lists slides, titles and layouts; read shows the text, tables, notes and other content of all or selected slides. No presentation writes.'
+        cat <<'EOF'
+slides outline|read|set-notes|replace-text|replace-image ALIAS PRESENTATION_URL_OR_ID [options]
+outline lists slides, titles and layouts; read shows the text, tables, notes and other content of all or selected slides.
+Writes (set-notes, replace-text, replace-image) preview by default and apply revisions in place on the existing presentationId with --execute. Use slides COMMAND --help for options.
+EOF
         exit 0 ;;
-    outline|read) ;;
-    *) _google_error 'Expected slides outline or read'; exit 1 ;;
 esac
-_google_load_env
-_google_slides "$@"
+subcommand="$1"
+case "$subcommand" in
+    outline|read)
+        _google_load_env
+        _google_slides "$@"
+        ;;
+    set-notes|replace-text|replace-image)
+        shift
+        if [ "${1:-}" = '--help' ] || [ "${1:-}" = '-h' ]; then
+            _google_python "$GOOGLE_SLIDES_DIR" "$GOOGLE_SLIDES_DIR/scripts/write.py" "$subcommand" --help
+            exit 0
+        fi
+        [ "$#" -ge 2 ] || { _google_error "slides $subcommand requires ALIAS and PRESENTATION_URL_OR_ID"; exit 1; }
+        alias="$1"
+        presentation="$2"
+        shift 2
+        case "$presentation" in
+            https://docs.google.com/presentation/d/*)
+                presentation="${presentation#https://docs.google.com/presentation/d/}"
+                presentation="${presentation%%/*}"
+                presentation="${presentation%%\?*}"
+                ;;
+            https://drive.google.com/open\?id=*)
+                presentation="${presentation#*id=}"
+                presentation="${presentation%%&*}"
+                ;;
+        esac
+        printf '%s' "$presentation" | grep -Eq '^[A-Za-z0-9_-]+$' || { _google_error 'Expected a Google Slides URL or presentation ID'; exit 1; }
+        _google_load_env
+        token="$(_google_access_token "$alias")"
+        image_import=false
+        if [ "$subcommand" = replace-image ]; then
+            image_import="$(_google_account_value "$alias" '.drive.write_enabled // false')"
+        fi
+        GOOGLE_ACCESS_TOKEN="$token" GOOGLE_SLIDES_ALIAS="$alias" GOOGLE_SLIDES_IMAGE_IMPORT_ENABLED="$image_import" \
+            _google_python "$GOOGLE_SLIDES_DIR" "$GOOGLE_SLIDES_DIR/scripts/write.py" "$subcommand" --presentation-id "$presentation" "$@"
+        ;;
+    *)
+        _google_error 'Expected slides outline, read, set-notes, replace-text or replace-image'
+        exit 1
+        ;;
+esac

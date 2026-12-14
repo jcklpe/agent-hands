@@ -109,7 +109,8 @@ _google_accounts_list() {
       " | gmail labels: " + (((.gmail.write_enabled // false) == true) | tostring) +
       " | gmail filters: " + (((.gmail.filters_enabled // false) == true) | tostring) +
       " | drive: " + (((.drive.enabled // false) == true) | tostring) +
-      " | docs: " + (((.docs.enabled // false) == true) | tostring)
+      " | docs: " + (((.docs.enabled // false) == true) | tostring) +
+      " | slides: " + (((.slides.enabled // false) == true) | tostring)
     ' "$(_google_accounts_path)"
 }
 
@@ -145,7 +146,7 @@ _google_account_scopes() {
           (if (($account.drive.write_enabled // false) == true) then
             "https://www.googleapis.com/auth/drive.file"
           else empty end),
-          (if (($account.drive.rename_enabled // false) == true) then
+          (if ((($account.drive.rename_enabled // false) == true) or (($account.drive.restore_enabled // false) == true)) then
             "https://www.googleapis.com/auth/drive.metadata"
           else empty end)
         else empty end)
@@ -167,7 +168,7 @@ _google_account_scopes() {
           "https://www.googleapis.com/auth/spreadsheets.readonly"
         else empty end)
         ,(if (($account.slides.enabled // false) == true) then
-          "https://www.googleapis.com/auth/presentations.readonly"
+          (if (($account.slides.write_enabled // false) == true) then "https://www.googleapis.com/auth/presentations" else "https://www.googleapis.com/auth/presentations.readonly" end)
         else empty end)
       ] | unique | .[]
     ' "$(_google_accounts_path)"
@@ -178,7 +179,7 @@ _google_oauth_helper() {
 }
 
 _google_auth() {
-    local alias="${1:-}" credentials_path token_path no_browser="" docs_write="" docs_comment=""
+    local alias="${1:-}" credentials_path token_path no_browser="" docs_write="" docs_comment="" slides_write=""
     local scopes=() scope
 
     [ -n "$alias" ] || { _google_error "google auth requires ALIAS"; return 1; }
@@ -188,6 +189,7 @@ _google_auth() {
             --no-browser) no_browser="--no-browser"; shift ;;
             --docs-write) docs_write="1"; shift ;;
             --docs-comment) docs_comment="1"; shift ;;
+            --slides-write) slides_write="1"; shift ;;
             *) _google_error "Unknown google auth option: $1"; return 1 ;;
         esac
     done
@@ -209,6 +211,9 @@ EOF
 
     if [ "$docs_write" = "1" ]; then
         scopes+=( "https://www.googleapis.com/auth/documents" )
+    fi
+    if [ "$slides_write" = "1" ]; then
+        scopes+=( "https://www.googleapis.com/auth/presentations" )
     fi
     # Drive comments on files this app did not create need the full Drive scope; drive.file cannot reach them.
     if [ "$docs_comment" = "1" ]; then
