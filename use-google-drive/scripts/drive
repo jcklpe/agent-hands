@@ -14,11 +14,12 @@ drive meta ALIAS FILE_URL_OR_ID [--json]
 drive read ALIAS FILE_URL_OR_ID [--range A1_RANGE]
 drive download ALIAS FILE_URL_OR_ID [--out PATH] [--mime MIME] [--force]
 drive export-index ALIAS --output FILE [--folders N] [--recent N] [--recent-days N] [--exclude-folder NAME]...  # --recent 0 skips the recent-file query
+drive create-folder ALIAS --parent FOLDER_URL_OR_ID --name NAME [--expect PREVIEW_SHA256 --execute]
 drive upload ALIAS SOURCE_FILE --folder FOLDER_ID [--name NAME] [--expect PREVIEW_SHA256 --execute]
 drive import-doc ALIAS SOURCE_FILE --title TITLE [--folder FOLDER_ID] [--execute]
 drive import-slides ALIAS SOURCE_FILE --title TITLE [--folder FOLDER_ID] [--execute]
 drive rename ALIAS FILE_URL_OR_ID --name NEW_NAME [--expect PREVIEW_SHA256 --execute]
-Upload, import, rename and Trash restore preview by default. Trash listing returns one Docs-family page per call; --include-folders adds folders. Restore supports one exact owned Docs-family file or folder with a preview fingerprint, --execute and drive.restore_enabled; --to-root moves it to My Drive root in the same update, and restoring a folder may also return its descendants from Trash.
+Folder creation, upload, import, rename and Trash restore preview by default. Trash listing returns one Docs-family page per call; --include-folders adds folders. Restore supports one exact owned Docs-family file or folder with a preview fingerprint, --execute and drive.restore_enabled; --to-root moves it to My Drive root in the same update, and restoring a folder may also return its descendants from Trash.
 Search/list fetch one page per call. For continuation, reuse the same account, query/folder and page-size setting with the returned nextPageToken. Failed or expired tokens do not restart automatically.
 Results can change or overlap between pages; deduplicate by file ID when combining them. Full-text search retains Drive's relevance ordering.
 EOF
@@ -35,6 +36,7 @@ case "$command" in
     read) _drive_read "$@" ;;
     download) _drive_download "$@" ;;
     export-index) _drive_export_index "$@" ;;
+    create-folder) _drive_create_folder "$@" ;;
     upload) _drive_upload "$@" ;;
     import-doc) _drive_import_doc "$@" ;;
     import-slides) _drive_import_slides "$@" ;;

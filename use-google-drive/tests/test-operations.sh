@@ -221,5 +221,83 @@ grep -F 'Same-name check: skipped because no parent is visible' "$WORK/preview" 
 expect_failure _drive_rename example rename-locked --name 'Unlocked Doc' --expect "$(preview_hash "$WORK/preview")" --execute
 grep -F 'cannot rename this item' "$WORK/failure-error" >/dev/null
 no_write
+# The mock records the exact create request and serves separate metadata for readback.
+(
+    folder_name="Director's notes"
+    folder_mime="application/vnd.google-apps.folder"
+    remote_item shared-parent 'Shared parent' '{"mimeType":"application/vnd.google-apps.folder","driveId":"shared-drive","parents":["shared-drive"],"capabilities":{"canAddChildren":true}}'
+    remote_item my-root 'My Drive' '{"mimeType":"application/vnd.google-apps.folder","parents":[],"capabilities":{"canAddChildren":true}}'
+    _google_get_url() {
+        local url="$2"
+        shift 2
+        case "$url" in
+            */about) jq -n --arg email "${DRIVE_TEST_EMAIL:-person@example.com}" '{user:{emailAddress:$email}}' ;;
+            */files/shared-parent) cat "$WORK/remote/shared-parent.json" ;;
+            */files/root) cat "$WORK/remote/my-root.json" ;;
+            */files/new-folder) cat "$WORK/remote/new-folder.json" ;;
+            */files)
+                printf '%s\n' "$@" >> "$WORK/get-args"
+                case "${SIBLING_MODE:-empty}" in
+                    duplicate) jq -n --arg name "$folder_name" '{files:[{id:"existing-file",name:$name}]}' ;;
+                    partial) printf '%s' '{"files":[],"nextPageToken":"next"}' ;;
+                    incomplete) printf '%s' '{"files":[],"incompleteSearch":true}' ;;
+                    empty) printf '%s' '{"files":[]}' ;;
+                esac ;;
+            *) return 1 ;;
+        esac
+    }
+    curl() {
+        local arg previous="" method="" out="" payload="" url=""
+        cat >/dev/null
+        for arg in "$@"; do
+            [ "$previous" != -X ] || method="$arg"
+            [ "$previous" != -o ] || out="$arg"
+            [ "$previous" != --data-binary ] || payload="${arg#@}"
+            case "$arg" in https://*) url="$arg" ;; esac
+            previous="$arg"
+        done
+        [ "$method" = POST ] && [ "$url" = 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id' ] || return 1
+        printf '%s\n' "$method" >> "$WORK/curl-calls"
+        jq -c . "$payload" > "$WORK/folder-request"
+        if [ "${CREATE_MODE:-ok}" = lost ]; then return 28; fi
+        printf '%s' '{"id":"new-folder"}' > "$out"
+        jq --arg location "${READBACK_DRIVE:-shared-drive}" '. + {id:"new-folder",driveId:$location,trashed:false}' "$payload" > "$WORK/remote/new-folder.json"
+        printf 200
+    }
+    reset_calls
+    _drive_create_folder example --parent 'https://drive.google.com/drive/folders/shared-parent?usp=sharing' --name "$folder_name" > "$WORK/folder-preview"
+    folder_hash="$(preview_hash "$WORK/folder-preview")"
+    printf '%s' "$folder_hash" | grep -Eq '^[a-f0-9]{64}$'
+    grep -Fx 'corpora=drive' "$WORK/get-args" >/dev/null
+    grep -Fx 'driveId=shared-drive' "$WORK/get-args" >/dev/null
+    grep -F "name = 'Director\\'s notes'" "$WORK/get-args" >/dev/null
+    _drive_create_folder example --parent root --name "$folder_name" > "$WORK/root-preview"
+    grep -F '"id": "my-root"' "$WORK/root-preview" >/dev/null
+    grep -F "'my-root' in parents" "$WORK/get-args" >/dev/null
+    GOOGLE_ACCOUNTS_PATH=disabled.json expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name" --expect "$folder_hash" --execute
+    DRIVE_TEST_EMAIL=other@example.com expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name"
+    expect_failure _drive_create_folder example --name "$folder_name"
+    expect_failure _drive_create_folder example --parent shared-parent --name $'two\nlines'
+    expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name" --execute
+    expect_failure _drive_create_folder example --parent shared-parent --name 'Changed Name' --expect "$folder_hash" --execute
+    expect_failure _drive_create_folder example --parent root --name "$folder_name" --expect "$folder_hash" --execute
+    for mode in duplicate partial incomplete; do
+        SIBLING_MODE="$mode" expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name" --expect "$folder_hash" --execute
+    done
+    no_write
+    _drive_create_folder example --parent shared-parent --name "$folder_name" --expect "$folder_hash" --execute > "$WORK/folder-created"
+    grep -Fx 'Created ID: new-folder' "$WORK/folder-created" >/dev/null
+    jq -e --arg name "$folder_name" --arg mime "$folder_mime" '. == {name:$name,mimeType:$mime,parents:["shared-parent"]}' "$WORK/folder-request" >/dev/null
+    [ "$(cat "$WORK/curl-calls")" = POST ]
+
+    reset_calls
+    CREATE_MODE=lost expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name" --expect "$folder_hash" --execute
+    grep -F 'outcome unknown' "$WORK/failure-error" >/dev/null
+    [ "$(cat "$WORK/curl-calls")" = POST ]
+    reset_calls
+    READBACK_DRIVE=incorrect-drive expect_failure _drive_create_folder example --parent shared-parent --name "$folder_name" --expect "$folder_hash" --execute
+    grep -F 'readback mismatch' "$WORK/failure-error" >/dev/null
+    [ "$(cat "$WORK/curl-calls")" = POST ]
+)
 for residual in "$WORK/temp"/google-drive.* "$WORK"/.google-output-*; do [ ! -e "$residual" ] || exit 1; done
-printf '%s\n' 'Drive failure preservation, path safety, export bounds, import and rename gates, rename readback, and cleanup passed'
+printf '%s\n' 'Drive failure preservation, path safety, export bounds, import, folder creation and rename gates, readback, and cleanup passed'

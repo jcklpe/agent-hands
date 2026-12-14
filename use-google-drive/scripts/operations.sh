@@ -654,15 +654,114 @@ _drive_rename_fetch() {
 # Prints IDs of other nontrashed items in PARENT whose name is exactly NAME; Drive allows duplicates, so a match would make the result ambiguous.
 _drive_rename_siblings() {
     local alias="$1" parent="$2" drive_id="$3" name="$4" self="$5" response
-    local args=(--data-urlencode "q='$(_drive_query_escape "$parent")' in parents and name = '$(_drive_query_escape "$name")' and trashed = false" --data-urlencode 'fields=files(id,name),nextPageToken' --data-urlencode 'pageSize=10' --data-urlencode 'supportsAllDrives=true' --data-urlencode 'includeItemsFromAllDrives=true')
+    local args=(--data-urlencode "q='$(_drive_query_escape "$parent")' in parents and name = '$(_drive_query_escape "$name")' and trashed = false" --data-urlencode 'fields=files(id,name),nextPageToken,incompleteSearch' --data-urlencode 'pageSize=10' --data-urlencode 'supportsAllDrives=true' --data-urlencode 'includeItemsFromAllDrives=true')
     [ -z "$drive_id" ] || args+=(--data-urlencode 'corpora=drive' --data-urlencode "driveId=${drive_id}")
     response="$(_google_get_url "$alias" 'https://www.googleapis.com/drive/v3/files' "${args[@]}")" || return 1
-    printf '%s' "$response" | jq -er --arg name "$name" --arg self "$self" 'if (.files | type) == "array" then [.files[] | select(.name == $name and .id != $self) | .id] | join(", ") else error("invalid listing") end'
+    printf '%s' "$response" | jq -er --arg name "$name" --arg self "$self" '
+        if (.files | type) != "array" then error("invalid sibling listing")
+        else [.files[] | select(.name == $name and .id != $self) | .id] as $matches |
+            if ($matches | length) > 0 then $matches | join(", ")
+            elif .nextPageToken or .incompleteSearch == true then error("same-name search did not establish an empty result")
+            else "" end
+        end
+    '
 }
 
 _drive_sha256() {
     _google_python "$GOOGLE_DRIVE_DIR" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
 }
+
+# Create an empty folder in one explicitly selected parent, with ordinary Drive permission inheritance.
+_drive_create_folder() (
+    set -o pipefail
+    local alias="${1:-}" parent_ref="" name="" expect="" execute=0
+    local account configured_email parent parent_id drive_id plan hash duplicates
+    local token status created_id
+    [ -n "$alias" ] || { _google_error 'create-folder requires ALIAS'; return 1; }
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --parent|--name|--expect)
+                [ -n "${2:-}" ] || { _google_error "$1 requires a value"; return 1; }
+                case "$1" in
+                    --parent) parent_ref="$2" ;;
+                    --name) name="$2" ;;
+                    --expect) expect="$2" ;;
+                esac
+                shift 2 ;;
+            --execute) execute=1; shift ;;
+            *) _google_error "Unknown create-folder option: $1"; return 1 ;;
+        esac
+    done
+    [ -n "$parent_ref" ] && [ -n "$name" ] || { _google_error 'create-folder requires --parent FOLDER_URL_OR_ID and --name NAME'; return 1; }
+    case "$name" in *[[:cntrl:]]*) _google_error 'Folder name must be a single line without control characters'; return 1 ;; esac
+    [ "$name" = "$(_google_trim "$name")" ] || { _google_error 'Folder name cannot start or end with whitespace'; return 1; }
+    if [ "$execute" -eq 1 ]; then
+        printf '%s' "$expect" | LC_ALL=C grep -Eq '^[a-f0-9]{64}$' || { _google_error 'Execute requires --expect PREVIEW_SHA256 from the folder preview'; return 1; }
+        _drive_write_enabled "$alias" || { _google_error 'Folder creation requires existing drive.write_enabled opt-in and a Drive write grant'; return 1; }
+    elif [ -n "$expect" ]; then
+        _google_error '--expect is only used with --execute'; return 1
+    fi
+
+    parent_ref="$(_drive_file_id "$parent_ref")" || return 1
+    configured_email="$(_google_account_email "$alias")" || return 1
+    account="$(_google_get_url "$alias" 'https://www.googleapis.com/drive/v3/about' --data-urlencode 'fields=user(emailAddress)')" || return 1
+    account="$(printf '%s' "$account" | jq -er '.user.emailAddress | select(type == "string" and length > 0) | ascii_downcase')" || { _google_error 'Could not verify the signed-in Drive account'; return 1; }
+    if [ -n "$configured_email" ] && [ "$account" != "$(printf '%s' "$configured_email" | tr '[:upper:]' '[:lower:]')" ]; then
+        _google_error 'The signed-in Drive account differs from the configured alias'; return 1
+    fi
+
+    parent="$(_google_get_url "$alias" "https://www.googleapis.com/drive/v3/files/$parent_ref" \
+        --data-urlencode 'supportsAllDrives=true' \
+        --data-urlencode 'fields=id,name,mimeType,parents,driveId,trashed,capabilities(canAddChildren)')" || return 1
+    printf '%s' "$parent" | jq -e --arg ref "$parent_ref" '
+        (.id | type == "string" and test("^[A-Za-z0-9_-]+$")) and
+        (.id == $ref or $ref == "root") and .mimeType == "application/vnd.google-apps.folder" and
+        (.name | type == "string") and .trashed == false and .capabilities.canAddChildren == true
+    ' >/dev/null || { _google_error 'Parent must be a writable folder outside Trash'; return 1; }
+    parent_id="$(printf '%s' "$parent" | jq -r .id)"
+    drive_id="$(printf '%s' "$parent" | jq -r '.driveId // ""')"
+    duplicates="$(_drive_rename_siblings "$alias" "$parent_id" "$drive_id" "$name" '')" || return 1
+    [ -z "$duplicates" ] || { _google_error "Parent already contains an item with that name ($duplicates); inspect it before creating another"; return 1; }
+
+    plan="$(printf '%s' "$parent" | jq -cS --arg alias "$alias" --arg account "$account" --arg name "$name" \
+        '{operation:"create-folder",alias:$alias,account:$account,parent:.,name:$name}')" || return 1
+    hash="$(printf '%s' "$plan" | _drive_sha256)" || return 1
+    printf '%s\n' "$plan" | jq . || return 1
+    printf 'Preview SHA-256: %s\n' "$hash"
+    if [ "$execute" -eq 0 ]; then
+        printf 'DRY RUN: use --expect PREVIEW_SHA256 --execute after approval.\n'
+        return 0
+    fi
+    [ "$expect" = "$hash" ] || { _google_error 'Folder preview changed; nothing created. Preview the selected account, parent, and name again'; return 1; }
+
+    _drive_work_begin || return 1
+    jq -n --arg name "$name" --arg parent "$parent_id" \
+        '{name:$name,mimeType:"application/vnd.google-apps.folder",parents:[$parent]}' > "$DRIVE_WORK/request.json" || return 1
+    token="$(_google_access_token "$alias")" || return 1
+    status="$(printf 'header = "Authorization: Bearer %s"\n' "$token" | \
+        curl -q -sS --config - -o "$DRIVE_WORK/result.json" -w '%{http_code}' -X POST \
+        'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id' \
+        -H 'Content-Type: application/json' --data-binary "@$DRIVE_WORK/request.json")" || {
+        _google_error "Folder creation outcome unknown; inspect parent $parent_id before retrying"; return 1
+    }
+    case "$status" in
+        2??) ;;
+        *) _google_error "Folder creation failed (HTTP $status); inspect parent $parent_id before retrying"; return 1 ;;
+    esac
+    created_id="$(jq -er '.id | select(type == "string" and test("^[A-Za-z0-9_-]+$"))' "$DRIVE_WORK/result.json")" || {
+        _google_error "Folder creation returned no usable ID; inspect parent $parent_id before retrying"; return 1
+    }
+    printf 'Created ID: %s\n' "$created_id"
+    _drive_fetch_meta "$alias" "$created_id" > "$DRIVE_WORK/after.json" || {
+        _google_error "Folder $created_id was reported created, but readback failed; inspect it before retrying"; return 1
+    }
+    jq -e --arg id "$created_id" --arg name "$name" --arg parent "$parent_id" --arg drive "$drive_id" '
+        .id == $id and .name == $name and .mimeType == "application/vnd.google-apps.folder" and
+        .parents == [$parent] and (.driveId // "") == $drive and .trashed == false
+    ' "$DRIVE_WORK/after.json" >/dev/null || { _google_error "Folder $created_id readback mismatch; inspect it before retrying"; return 1; }
+    jq . "$DRIVE_WORK/after.json"
+)
 
 # drive rename ALIAS FILE_URL_OR_ID --name NEW_NAME [--expect PREVIEW_SHA256 --execute]
 # Changes only the name of one file or folder. The fingerprint detects changes between preview and execution; it is not an atomic lock.

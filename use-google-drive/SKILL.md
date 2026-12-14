@@ -1,6 +1,6 @@
 ---
 name: use-google-drive
-description: "Search, list, inspect, read, download, export a bounded Google Drive index, import a local file as a Google Doc, rename an item, or review and restore selected Docs-family files or folders from Trash through the portable CLI."
+description: "Search, list, inspect, read, download, export a bounded Google Drive index, create a folder, import a local file as a Google Doc, rename an item, or review and restore selected Docs-family files or folders from Trash through the portable CLI."
 ---
 
 # Use Google Drive
@@ -18,6 +18,7 @@ bash scripts/drive meta example FILE_URL_OR_ID [--json]
 bash scripts/drive read example FILE_URL_OR_ID [--range A1_RANGE]
 bash scripts/drive download example FILE_URL_OR_ID --out DESTINATION [--mime MIME] [--force]
 bash scripts/drive export-index example --output INDEX_FILE [--folders N] [--recent N] [--recent-days N] [--exclude-folder NAME]...
+bash scripts/drive create-folder example --parent FOLDER_URL_OR_ID --name NAME [--expect PREVIEW_SHA256 --execute]
 bash scripts/drive upload example LOCAL_FILE --folder FOLDER_ID [--name NAME] [--expect PREVIEW_SHA256 --execute]
 bash scripts/drive import-doc example LOCAL_FILE --title TITLE [--folder FOLDER_ID] [--execute]
 bash scripts/drive import-slides example LOCAL_FILE --title TITLE [--folder FOLDER_ID] [--execute]
@@ -55,6 +56,11 @@ When naming imported files in project folders, keep `--title` concise and avoid 
 
 For `import-doc` and `import-slides`, a returned file ID confirms the API response; use `docs read` or `slides outline`/`slides read` when independent content readback is needed. Before creating a new shared file in a project folder, check existing subfolders too in case a canonical file already exists there, so you edit or reuse it instead of creating duplicates. If upload outcome is uncertain, inspect before retrying to avoid duplicates. There are no delete, permanent-trash-emptying, permission, sharing, arbitrary move, content-editing, or generic API commands. Trash restore is limited to one owned native Docs-family file or folder per exact target preview; restoring a folder can also restore its descendants. Local index/download writes are separate from remote uploads. Token refresh may write the local token during any authenticated operation.
 
+## Create a folder
+`create-folder` creates one empty folder under a writable parent in My Drive or a shared drive. Pass the parent folder URL, folder ID, or the literal `root` for the selected account's My Drive. The preview shows the signed-in account, parent and proposed name. Execute an authorized creation by repeating the same command with `--expect PREVIEW_SHA256 --execute`. Execution rechecks the preview and requires `drive.write_enabled=true` and a Drive write grant with access to the parent.
+
+The command refuses a parent in Trash, a matching name among visible children, or an incomplete same-name search. This check cannot lock the parent against concurrent writers. The new folder inherits access from its parent. The CLI prints its ID and reads the new metadata back to confirm the name and location. If execution fails or the outcome is uncertain, inspect the returned ID or list the parent before retrying.
+
 ## Rename
 `rename` changes only the `name` of one existing file, native Google file, shortcut, or folder, including items on shared drives; it never moves, copies, or edits content, and file IDs and links stay the same. It accepts file, Docs-family, `open?id=`, and folder URLs or a bare ID. Text inside documents that mentions the old name is unchanged; edit that through the appropriate document capability.
 
@@ -67,7 +73,7 @@ New names must be nonempty, single-line, free of control characters and leading/
 After the request, an independent metadata readback reports the confirmed name. Readback also runs after a failed or interrupted request and reports Drive's current name; a mismatch, scope error, or readback failure exits nonzero. Never retry blindly; inspect with `meta` first.
 
 ## Verification
-Run `python3 -m unittest discover -s tests -p test_pagination.py` for synthetic search/list continuation, request preservation, empty pages and failed-response checks. Run `bash tests/test-operations.sh` for synthetic failure preservation, path handling, bounds, import and rename gates, rename fingerprint refusal and readback, and cleanup checks. Offline results do not establish real access, conversion fidelity, rename permission on a real item, or fresh-machine installation.
+Run `python3 -m unittest discover -s tests -p test_pagination.py` for synthetic search/list continuation, request preservation, empty pages and failed-response checks. Run `bash tests/test-operations.sh` for synthetic failure preservation, path handling, bounds, import, folder creation and rename gates, fingerprint refusal and readback, and cleanup checks. Offline results do not establish real access, conversion fidelity, permission to create or rename a real item, or fresh-machine installation.
 
 ## Original-file upload
 `upload` creates a new binary file without conversion, up to 64 MiB, in an explicit writable folder. It previews the source SHA-256, account, name, type, size and destination; execute requires that exact preview fingerprint and existing `drive.write_enabled`/`drive.file` authorization. Source bytes are staged privately before posting. Symlinks, unsafe names, inaccessible destinations, changed previews and same-name destination items are refused. It never overwrites or changes permissions. An independent metadata readback verifies ID, name, type, parent, size and MD5. Preserve the source and inspect the returned ID/destination after any failure or uncertain result; do not blindly retry a create. There is no resumable upload or automatic retry. Tests: `bash tests/test-upload.sh` and `python3 -m unittest discover -s tests -p test_upload_payload.py`.
