@@ -119,8 +119,17 @@ grep -F 'DRY RUN' "$WORK/preview" >/dev/null
 [ ! -s "$WORK/curl-calls" ]
 _drive_import_doc example "$WORK/body.md" --title 'Synthetic upload' --execute > "$WORK/created"
 grep -F 'created-doc' "$WORK/created" >/dev/null
+printf '%s' 'PK-synthetic-pptx' > "$WORK/deck.pptx"
+: > "$WORK/curl-calls"
+_drive_import_slides example "$WORK/deck.pptx" --title 'Synthetic deck' > "$WORK/preview-slides"
+grep -F 'DRY RUN: add --execute to create the Google Slides.' "$WORK/preview-slides" >/dev/null
+[ ! -s "$WORK/curl-calls" ]
+_drive_import_slides example "$WORK/deck.pptx" --title 'Synthetic deck' --execute > "$WORK/created-slides"
+grep -F 'Created Google Slides:' "$WORK/created-slides" >/dev/null
+expect_failure _drive_import_slides example "$WORK/body.md" --title 'Wrong type'
 jq '.accounts[0].drive.write_enabled=false' "$WORK/google-accounts.json" > "$WORK/disabled.json"
 GOOGLE_ACCOUNTS_PATH=disabled.json expect_failure _drive_import_doc example "$WORK/body.md" --title Example --execute
+GOOGLE_ACCOUNTS_PATH=disabled.json expect_failure _drive_import_slides example "$WORK/deck.pptx" --title Example --execute
 # Rename previews without the opt-in, executes only with the opt-in and a matching fingerprint, and reports Drive's readback rather than the request result.
 mkdir "$WORK/remote"
 remote_item() {

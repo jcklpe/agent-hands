@@ -711,6 +711,25 @@ def build_setbody_requests(tab_id, insert_start, blocks):
     return requests, final
 
 
+def _markdown_reset_requests(tab_id, start, end):
+    """Reset inherited bullets, headings, and inline styles on a freshly inserted span before applying Markdown formatting."""
+    if end <= start:
+        return []
+    return [
+        {"deleteParagraphBullets": {"range": _range(tab_id, start, end)}},
+        {"updateParagraphStyle": {
+            "range": _range(tab_id, start, end),
+            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT",
+                               "indentStart": {"magnitude": 0, "unit": "PT"},
+                               "indentFirstLine": {"magnitude": 0, "unit": "PT"}},
+            "fields": "namedStyleType,indentStart,indentFirstLine"}},
+        {"updateTextStyle": {
+            "range": _range(tab_id, start, end),
+            "textStyle": {},
+            "fields": "bold,italic,link"}},
+    ]
+
+
 def build_markdown_replace_requests(tab_id, old_range, blocks):
     """Delete the matched text and insert formatted blocks in its place, leaving the rest of the Doc (chips, links, other paragraphs) untouched."""
     start, end = old_range["start_index"], old_range["end_index"]
@@ -718,18 +737,19 @@ def build_markdown_replace_requests(tab_id, old_range, blocks):
     inserted_end = start + utf16_length(final)
     requests = [{"deleteContentRange": {"range": _range(tab_id, start, end)}}, body_requests[0]]
     # Inserted paragraphs inherit the matched paragraph's style (often a bullet); reset them so only the Markdown decides the formatting.
-    if inserted_end > start:
-        requests.append({"deleteParagraphBullets": {"range": _range(tab_id, start, inserted_end)}})
-        requests.append({"updateParagraphStyle": {
-            "range": _range(tab_id, start, inserted_end),
-            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT",
-                               "indentStart": {"magnitude": 0, "unit": "PT"},
-                               "indentFirstLine": {"magnitude": 0, "unit": "PT"}},
-            "fields": "namedStyleType,indentStart,indentFirstLine"}})
-        requests.append({"updateTextStyle": {
-            "range": _range(tab_id, start, inserted_end),
-            "textStyle": {},
-            "fields": "bold,italic,link"}})
+    requests.extend(_markdown_reset_requests(tab_id, start, inserted_end))
+    requests.extend(body_requests[1:])
+    return requests, final
+
+
+def build_tab_setbody_requests(tab_id, live_end, blocks):
+    """Clear an existing tab body and replace it with clean Markdown formatting without inheriting trailing bullets or bold text."""
+    body_requests, final = build_setbody_requests(tab_id, 1, blocks)
+    requests = []
+    if live_end > 2:
+        requests.append({"deleteContentRange": {"range": _range(tab_id, 1, live_end - 1)}})
+    requests.append(body_requests[0])
+    requests.extend(_markdown_reset_requests(tab_id, 1, 1 + utf16_length(final)))
     requests.extend(body_requests[1:])
     return requests, final
 
@@ -765,11 +785,7 @@ def command_set_body(args):
         raise ValueError("Document changed after the body preview; read and review it again before replacing it")
     live_tab_id, live_body = get_target_tab(live, args.tab_id)
     live_end = body_end_index(live_body)
-    requests = []
-    if live_end > 2:
-        requests.append({"deleteContentRange": {"range": _range(live_tab_id, 1, live_end - 1)}})
-    body_requests, _ = build_setbody_requests(live_tab_id, 1, blocks)
-    requests.extend(body_requests)
+    requests, _ = build_tab_setbody_requests(live_tab_id, live_end, blocks)
     payload = {"requests": requests, "writeControl": {"requiredRevisionId": revision_id}}
     url = f"{DOCS_API}/{urllib.parse.quote(document_id)}:batchUpdate"
     try:

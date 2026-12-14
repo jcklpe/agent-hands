@@ -45,6 +45,12 @@ _drive_rename_enabled() {
     _google_account_value "$alias" '(.drive.enabled // false) == true and (.drive.rename_enabled // false) == true' 2>/dev/null | grep -qx true
 }
 
+# Restoring an existing item changes Drive metadata; keep its scope opt-in separate from rename.
+_drive_restore_enabled() {
+    local alias="$1"
+    _google_account_value "$alias" '(.drive.enabled // false) == true and (.drive.restore_enabled // false) == true' 2>/dev/null | grep -qx true
+}
+
 _drive_query_escape() {
     printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g"
 }
@@ -77,6 +83,8 @@ _drive_meta_human() {
       "Name: " + (.name // "Untitled") + "\n" +
       "ID: " + (.id // "") + "\n" +
       "MIME type: " + (.mimeType // "") + "\n" +
+      "In Trash: " + ((.trashed // false) | tostring) + "\n" +
+      "Explicitly trashed: " + ((.explicitlyTrashed // false) | tostring) + "\n" +
       "Modified: " + (.modifiedTime // "") + "\n" +
       "Owners: " + (((.owners // []) | map(.emailAddress // .displayName // "") | map(select(. != "")) | join(", "))) + "\n" +
       "Parents: " + (((.parents // []) | join(", "))) + "\n" +
@@ -90,7 +98,7 @@ _drive_fetch_meta() {
     local file_id="$2"
     _google_get_url "$alias" "https://www.googleapis.com/drive/v3/files/${file_id}" \
         --data-urlencode "supportsAllDrives=true" \
-        --data-urlencode "fields=id,name,mimeType,modifiedTime,webViewLink,owners(displayName,emailAddress),parents,driveId,size"
+        --data-urlencode "fields=id,name,mimeType,modifiedTime,trashed,explicitlyTrashed,webViewLink,owners(displayName,emailAddress),parents,driveId,size"
 }
 
 _drive_render_page() {
@@ -108,6 +116,38 @@ _drive_render_page() {
         fi
         if jq -e '.incompleteSearch == true' "$result_file" >/dev/null; then
             _drive_warn 'Drive reported an incomplete search; this page does not establish complete results, even without a nextPageToken.'
+        fi
+    fi
+}
+
+_drive_trash_files_human() {
+    jq -r '
+      (.files // [])[] |
+      "- " + (.name // "Untitled") +
+      " | id: " + (.id // "") +
+      " | type: " + (.mimeType // "") +
+      " | trashed: " + (.trashedTime // "time unavailable") +
+      " | explicitly trashed: " + ((.explicitlyTrashed // false) | tostring) +
+      " | owner: " + (((.owners // []) | map(.emailAddress // .displayName // "") | map(select(. != "")) | join(", "))) +
+      " | " + (.webViewLink // "")
+    '
+}
+
+_drive_render_trash_page() {
+    local result_file="$1" json="$2"
+    jq -e 'type == "object" and (.error == null) and (.files | type == "array") and (.nextPageToken == null or (.nextPageToken | type == "string")) and (.incompleteSearch == null or (.incompleteSearch | type == "boolean"))' "$result_file" >/dev/null || {
+        _google_error 'Drive Trash listing returned an invalid/error response; this page is not verified.'
+        return 1
+    }
+    if [ "$json" -eq 1 ]; then
+        cat "$result_file"
+    else
+        _drive_trash_files_human < "$result_file" || return 1
+        if jq -e '(.nextPageToken // "") | length > 0' "$result_file" >/dev/null; then
+            _drive_warn 'More Trash results exist; this is one bounded page. Use --json and pass nextPageToken with --page-token to continue.'
+        fi
+        if jq -e '.incompleteSearch == true' "$result_file" >/dev/null; then
+            _drive_warn 'Drive reported an incomplete Trash search; this page is not a complete inventory.'
         fi
     fi
 }
@@ -174,6 +214,38 @@ _drive_list() (
         --data-urlencode "includeItemsFromAllDrives=true" \
         --data-urlencode "fields=files(id,name,mimeType,modifiedTime,webViewLink,owners(displayName,emailAddress),parents,driveId),nextPageToken,incompleteSearch" "$@" > "$result_file" || return 1
     _drive_render_page "$result_file" "$json"
+)
+
+_drive_trash_list() (
+    set -o pipefail
+    _drive_work_begin || return 1
+    local alias="${1:-}" json=0 include_folders=0 page_token="" result_file q types
+    [ -n "$alias" ] || { _google_error 'drive trash list requires ALIAS'; return 1; }
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --json) json=1; shift ;;
+            --include-folders) include_folders=1; shift ;;
+            --page-token)
+                [ -z "$page_token" ] || { _google_error '--page-token may be supplied only once'; return 1; }
+                [ -n "${2:-}" ] || { _google_error '--page-token requires a nonempty TOKEN'; return 1; }
+                page_token="$2"; shift 2 ;;
+            *) _google_error "Unknown drive trash list option: $1"; return 1 ;;
+        esac
+    done
+    types="mimeType='application/vnd.google-apps.document' or mimeType='application/vnd.google-apps.presentation' or mimeType='application/vnd.google-apps.spreadsheet' or mimeType='application/vnd.google-apps.drawing' or mimeType='application/vnd.google-apps.form' or mimeType='application/vnd.google-apps.site'"
+    if [ "$include_folders" -eq 1 ]; then types="$types or mimeType='application/vnd.google-apps.folder'"; fi
+    q="trashed = true and ($types)"
+    result_file="$(mktemp "$DRIVE_WORK/google-drive-trash.XXXXXX")" || return 1
+    set --
+    if [ -n "$page_token" ]; then set -- --data-urlencode "pageToken=$page_token"; fi
+    _google_get_url "$alias" 'https://www.googleapis.com/drive/v3/files' \
+        --data-urlencode "q=$q" \
+        --data-urlencode "pageSize=$(_drive_page_size "$alias")" \
+        --data-urlencode 'supportsAllDrives=true' \
+        --data-urlencode 'includeItemsFromAllDrives=true' \
+        --data-urlencode 'fields=files(id,name,mimeType,modifiedTime,trashedTime,explicitlyTrashed,webViewLink,owners(displayName,emailAddress),parents,driveId),nextPageToken,incompleteSearch' "$@" > "$result_file" || return 1
+    _drive_render_trash_page "$result_file" "$json"
 )
 
 _drive_meta() (
@@ -481,32 +553,44 @@ _drive_import_source_mime() {
     esac
 }
 
-_drive_import_doc() (
+_drive_import_slides_source_mime() {
+    local source="$1"
+    case "$source" in
+        *.pptx|*.PPTX) printf 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ;;
+        *.ppt|*.PPT) printf 'application/vnd.ms-powerpoint' ;;
+        *.odp|*.ODP) printf 'application/vnd.oasis.opendocument.presentation' ;;
+        *) _google_error "Unsupported presentation import type (use .pptx, .ppt, or .odp): $source"; return 1 ;;
+    esac
+}
+
+_drive_import_converted() (
     set -o pipefail
     _drive_work_begin || return 1
+    local command_name="$1" target_mime="$2" target_label="$3" mime_fn="$4"
+    shift 4
     local alias="${1:-}" source_file="${2:-}" title="" folder="" execute=0
     local token metadata_file mime result_file
-    [ -n "$alias" ] || { _google_error "drive import-doc requires ALIAS"; return 1; }
-    [ -n "$source_file" ] || { _google_error "drive import-doc requires SOURCE_FILE"; return 1; }
+    [ -n "$alias" ] || { _google_error "drive ${command_name} requires ALIAS"; return 1; }
+    [ -n "$source_file" ] || { _google_error "drive ${command_name} requires SOURCE_FILE"; return 1; }
     shift 2
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --title) [ -n "${2:-}" ] || { _google_error "--title requires TITLE"; return 1; }; title="$2"; shift 2 ;;
             --folder) [ -n "${2:-}" ] || { _google_error "--folder requires FOLDER_ID"; return 1; }; folder="$2"; shift 2 ;;
             --execute) execute=1; shift ;;
-            *) _google_error "Unknown drive import-doc option: $1"; return 1 ;;
+            *) _google_error "Unknown drive ${command_name} option: $1"; return 1 ;;
         esac
     done
 
     [ -f "$source_file" ] || { _google_error "Source file does not exist: $source_file"; return 1; }
-    [ -n "$title" ] || { _google_error "drive import-doc requires --title TITLE"; return 1; }
+    [ -n "$title" ] || { _google_error "drive ${command_name} requires --title TITLE"; return 1; }
     _drive_write_enabled "$alias" || {
         _google_error "Drive import is not enabled for '$alias'. Set drive.write_enabled=true in google-accounts.json and re-run 'setup-google-services/scripts/authorize auth $alias'."
         return 1
     }
 
-    _google_say "Google Drive import-doc plan:"
-    mime="$(_drive_import_source_mime "$source_file")"
+    mime="$("$mime_fn" "$source_file")" || return 1
+    _google_say "Google Drive ${command_name} plan:"
     _google_say "Account: $alias"
     _google_say "Source: $source_file"
     _google_say "Upload type: $mime"
@@ -518,7 +602,7 @@ _drive_import_doc() (
     fi
 
     if [ "$execute" -ne 1 ]; then
-        _google_say "DRY RUN: add --execute to create the Google Doc."
+        _google_say "DRY RUN: add --execute to create the ${target_label}."
         return 0
     fi
 
@@ -526,11 +610,11 @@ _drive_import_doc() (
     metadata_file="$(mktemp "$DRIVE_WORK/google-drive-import-meta.XXXXXX")" || return 1
     result_file="$(mktemp "$DRIVE_WORK/google-drive-import-result.XXXXXX")" || return 1
     if [ -n "$folder" ]; then
-        jq -n --arg name "$title" --arg parent "$folder" \
-            '{name: $name, mimeType: "application/vnd.google-apps.document", parents: [$parent]}' > "$metadata_file" || return 1
+        jq -n --arg name "$title" --arg target "$target_mime" --arg parent "$folder" \
+            '{name: $name, mimeType: $target, parents: [$parent]}' > "$metadata_file" || return 1
     else
-        jq -n --arg name "$title" \
-            '{name: $name, mimeType: "application/vnd.google-apps.document"}' > "$metadata_file" || return 1
+        jq -n --arg name "$title" --arg target "$target_mime" \
+            '{name: $name, mimeType: $target}' > "$metadata_file" || return 1
     fi
 
     token="$(_google_access_token "$alias")" || return 1
@@ -540,14 +624,23 @@ _drive_import_doc() (
         -F "file=@${source_file};type=${mime}" > "$result_file" || return 1
 
     jq -e '.id | type == "string" and length > 0' "$result_file" >/dev/null || { _google_error "Import returned no document ID; inspect the target before retrying"; return 1; }
-    jq -r '
-      "Created Google Doc: " + (.webViewLink // "") + "\n" +
+    jq -r --arg label "$target_label" '
+      "Created " + $label + ": " + (.webViewLink // "") + "\n" +
       "Name: " + (.name // "") + "\n" +
       "ID: " + (.id // "") + "\n" +
+      "MIME type: " + (.mimeType // "") + "\n" +
       "Parents: " + (((.parents // []) | join(", "))) + "\n" +
       "Drive ID: " + (.driveId // "")
     ' "$result_file"
 )
+
+_drive_import_doc() {
+    _drive_import_converted import-doc application/vnd.google-apps.document "Google Doc" _drive_import_source_mime "$@"
+}
+
+_drive_import_slides() {
+    _drive_import_converted import-slides application/vnd.google-apps.presentation "Google Slides" _drive_import_slides_source_mime "$@"
+}
 
 _drive_rename_fetch() {
     local alias="$1" file_id="$2" response
@@ -685,6 +778,179 @@ EOF
     return 1
 )
 
+
+_drive_restore_fetch() {
+    local alias="$1" file_id="$2" response
+    response="$(_google_get_url "$alias" "https://www.googleapis.com/drive/v3/files/${file_id}" \
+        --data-urlencode 'supportsAllDrives=true' \
+        --data-urlencode 'fields=id,name,mimeType,modifiedTime,trashed,explicitlyTrashed,trashedTime,webViewLink,owners(displayName,emailAddress),parents,driveId')" || return 1
+    printf '%s' "$response" | jq -e --arg id "$file_id" '.id == $id and (.name | type == "string")' >/dev/null || { _google_error 'Drive returned unexpected metadata for this file ID'; return 1; }
+    printf '%s\n' "$response"
+}
+
+_drive_root_fetch() {
+    local alias="$1" response
+    response="$(_google_get_url "$alias" 'https://www.googleapis.com/drive/v3/files/root' \
+        --data-urlencode 'supportsAllDrives=true' \
+        --data-urlencode 'fields=id,name,mimeType,trashed,webViewLink')" || return 1
+    printf '%s' "$response" | jq -e '.mimeType == "application/vnd.google-apps.folder" and .name == "My Drive" and .trashed != true and (.id | type == "string")' >/dev/null || { _google_error 'Could not verify the selected account My Drive root'; return 1; }
+    printf '%s\n' "$response"
+}
+
+_drive_restore_check_parents() {
+    local alias="$1" meta_file="$2" parent_id response
+    while IFS= read -r parent_id; do
+        [ -n "$parent_id" ] || continue
+        response="$(_google_get_url "$alias" "https://www.googleapis.com/drive/v3/files/${parent_id}" \
+            --data-urlencode 'supportsAllDrives=true' \
+            --data-urlencode 'fields=id,name,mimeType,trashed,explicitlyTrashed')" || return 1
+        printf '%s' "$response" | jq -e --arg id "$parent_id" '.id == $id and .mimeType == "application/vnd.google-apps.folder"' >/dev/null || { _google_error "Could not verify original parent folder '$parent_id'; refusing to restore into an unknown location"; return 1; }
+        if printf '%s' "$response" | jq -e '.trashed == true' >/dev/null; then
+            _google_error "Original parent folder '$(printf '%s' "$response" | jq -r '.name // .id')' is in Trash; restore the parent first, then review this item again."
+            return 1
+        fi
+    done < <(jq -r '.parents[]?' "$meta_file")
+}
+
+# drive trash restore ALIAS FILE_URL_OR_ID [--to-root] [--expect PREVIEW_SHA256 --execute]
+# Restores one owned Google-native Docs-family file or folder, optionally moving it to My Drive root.
+_drive_trash_restore() (
+    set -o pipefail
+    _drive_work_begin || return 1
+    local alias="${1:-}" ref="${2:-}" expect="" execute=0 to_root=0 file_id meta_file plan_hash account_email body_file result_file token status request_ok=0 error_message root_meta root_id parent_ids target_parent request_url
+    [ -n "$alias" ] || { _google_error 'drive trash restore requires ALIAS'; return 1; }
+    [ -n "$ref" ] || { _google_error 'drive trash restore requires FILE_URL_OR_ID'; return 1; }
+    shift 2
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --expect) [ -n "${2:-}" ] || { _google_error '--expect requires PREVIEW_SHA256'; return 1; }; expect="$2"; shift 2 ;;
+            --to-root) to_root=1; shift ;;
+            --execute) execute=1; shift ;;
+            *) _google_error "Unknown drive trash restore option: $1"; return 1 ;;
+        esac
+    done
+    if [ "$execute" -eq 1 ]; then
+        _drive_restore_enabled "$alias" || { _google_error "Drive restore is not enabled for '$alias'. No request was sent. This capability requires drive.restore_enabled=true and a current metadata-write scope; do not reauthorize automatically."; return 1; }
+        printf '%s' "$expect" | LC_ALL=C grep -Eq '^[a-f0-9]{64}$' || { _google_error 'Execute requires --expect PREVIEW_SHA256 from a preview of this exact restore'; return 1; }
+    elif [ -n "$expect" ]; then
+        _google_error '--expect is only used with --execute'; return 1
+    fi
+
+    file_id="$(_drive_file_id "$ref")" || return 1
+    meta_file="$DRIVE_WORK/restore-before.json"
+    _drive_restore_fetch "$alias" "$file_id" > "$meta_file" || return 1
+    case "$(jq -r '.mimeType // ""' "$meta_file")" in
+        application/vnd.google-apps.document|application/vnd.google-apps.presentation|application/vnd.google-apps.spreadsheet|application/vnd.google-apps.drawing|application/vnd.google-apps.form|application/vnd.google-apps.site|application/vnd.google-apps.folder) ;;
+        *) _google_error 'Refusing to restore an unsupported Drive item type'; return 1 ;;
+    esac
+    jq -e '.trashed == true' "$meta_file" >/dev/null || { _google_error 'This item is not in Trash; nothing to restore'; return 1; }
+    jq -e '.explicitlyTrashed == true' "$meta_file" >/dev/null || { _google_error 'This item is in Trash only because a parent folder is trashed. Restore the parent folder first; refusing to restore this child by itself.'; return 1; }
+    account_email="$(_google_account_email "$alias")"
+    [ -n "$account_email" ] || { _google_error "No configured account email is available for '$alias'; refusing to restore"; return 1; }
+    jq -e --arg email "$account_email" '(.owners // []) | any(.[]; .emailAddress == $email)' "$meta_file" >/dev/null || { _google_error "Refusing to restore an item not owned by the configured account '$account_email'"; return 1; }
+    _drive_restore_check_parents "$alias" "$meta_file" || return 1
+    parent_ids="$(jq -r '(.parents // []) | join(",")' "$meta_file")"
+    target_parent="$parent_ids"
+    if [ "$to_root" -eq 1 ]; then
+        root_meta="$(_drive_root_fetch "$alias")" || return 1
+        root_id="$(printf '%s' "$root_meta" | jq -r '.id')"
+        target_parent="$root_id"
+        if [ -n "$parent_ids" ]; then
+            printf '%s' "$parent_ids" | LC_ALL=C grep -Eq '^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$' || { _google_error 'Drive returned invalid current parent IDs; refusing to construct a move request'; return 1; }
+        fi
+    fi
+    plan_hash="$(jq -cS --arg alias "$alias" --arg target_parent "$target_parent" --argjson move_to_root "$to_root" '{alias:$alias, id:.id, name:.name, mimeType:.mimeType, trashed:.trashed, explicitlyTrashed:.explicitlyTrashed, trashedTime:(.trashedTime // ""), owners:(.owners // []), parents:(.parents // []), targetParent:$target_parent, moveToRoot:$move_to_root, driveId:(.driveId // "")}' "$meta_file" | _drive_sha256)" || return 1
+
+    _google_say 'Google Drive restore plan:'
+    _google_say "Account: $alias ($account_email)"
+    if [ "$to_root" -eq 1 ]; then
+        _google_say "Target location: My Drive root ($root_id)"
+    else
+        _google_say 'Target location: original parent (preserved)'
+    fi
+    jq -r '
+      "File ID: " + .id + "\n" +
+      "Name: " + .name + "\n" +
+      "MIME type: " + .mimeType + "\n" +
+      "Trashed time: " + (.trashedTime // "unknown") + "\n" +
+      "Explicitly trashed: " + ((.explicitlyTrashed // false) | tostring) + "\n" +
+      "Owner: " + (((.owners // []) | map(.emailAddress // "") | map(select(. != "")) | join(", "))) + "\n" +
+      "Original parents: " + (((.parents // []) | join(", ")) | if . == "" then "<none visible>" else . end) + "\n" +
+      "Drive ID: " + (.driveId // "<My Drive>") + "\n" +
+      "URL: " + (.webViewLink // "")
+    ' "$meta_file"
+    _google_say "Preview SHA-256: $plan_hash"
+    if jq -e '.mimeType == "application/vnd.google-apps.folder"' "$meta_file" >/dev/null; then
+        _drive_warn 'This exact folder restore may also return its descendants from Trash. Review the folder scope before execution.'
+    fi
+    if [ "$execute" -ne 1 ]; then
+        _drive_restore_enabled "$alias" || _google_say "Execution is currently blocked: drive.restore_enabled is not true for '$alias'."
+        _google_say "DRY RUN: review, then repeat the same arguments with --expect $plan_hash --execute."
+        return 0
+    fi
+    [ "$expect" = "$plan_hash" ] || { _google_error 'The file or restore target changed since preview. Nothing was restored; preview again.'; return 1; }
+
+    body_file="$DRIVE_WORK/restore-body.json"
+    result_file="$DRIVE_WORK/restore-result.json"
+    jq -n '{trashed:false}' > "$body_file" || return 1
+    token="$(_google_access_token "$alias")" || return 1
+    request_url="https://www.googleapis.com/drive/v3/files/${file_id}?supportsAllDrives=true&fields=id,name,mimeType,trashed,parents,driveId,webViewLink"
+    if [ "$to_root" -eq 1 ] && [ "$parent_ids" != "$root_id" ]; then
+        request_url="${request_url}&addParents=${root_id}"
+        if [ -n "$parent_ids" ]; then request_url="${request_url}&removeParents=${parent_ids}"; fi
+    fi
+    status="$(curl -sS -o "$result_file" -w '%{http_code}' -X PATCH "$request_url" \
+        -H "Authorization: Bearer ${token}" \
+        -H 'Content-Type: application/json; charset=UTF-8' \
+        --data-binary "@${body_file}")" || status=000
+    case "$status" in 2??) request_ok=1 ;; esac
+    if [ "$request_ok" -ne 1 ]; then
+        error_message="$(jq -r '.error.message // empty' "$result_file" 2>/dev/null || true)"
+        _google_error "Restore request failed (HTTP $status)${error_message:+: ${error_message}}"
+        if jq -e '[.. | .reason? // empty] | any(. == "insufficientPermissions" or . == "ACCESS_TOKEN_SCOPE_INSUFFICIENT")' "$result_file" >/dev/null 2>&1; then
+            _google_error 'The current token cannot restore this item. drive.metadata or full drive may be required; no new scope was requested.'
+        fi
+    fi
+
+    if ! _drive_restore_fetch "$alias" "$file_id" > "$DRIVE_WORK/restore-after.json"; then
+        _google_error 'Readback failed; the restore outcome is unknown. Inspect this exact item before retrying.'
+        return 1
+    fi
+    if jq -e '(.trashed // false) == false' "$DRIVE_WORK/restore-after.json" >/dev/null; then
+        if [ "$to_root" -eq 1 ] && ! jq -e --arg root "$root_id" '(.parents // []) | any(. == $root)' "$DRIVE_WORK/restore-after.json" >/dev/null; then
+            _google_error 'Drive no longer reports the item in Trash, but readback did not confirm My Drive root as its parent. Inspect the item before retrying.'
+            return 1
+        fi
+        if [ "$request_ok" -ne 1 ]; then
+            _drive_warn 'Drive reported a failed request, but readback confirms the item is no longer in Trash; inspect it before any further action.'
+        fi
+        jq -r '
+          "Restored Drive item: " + .id + "\n" +
+          "Name: " + .name + "\n" +
+          "MIME type: " + .mimeType + "\n" +
+          "Parents: " + (((.parents // []) | join(", ")) | if . == "" then "<none visible>" else . end) + "\n" +
+          "URL: " + (.webViewLink // "")
+        ' "$DRIVE_WORK/restore-after.json"
+        return 0
+    fi
+    if [ "$request_ok" -eq 1 ]; then
+        _google_error 'Drive accepted the request, but readback still shows the item in Trash. Inspect before retrying.'
+    else
+        _google_error 'The item remains in Trash; no restore was confirmed.'
+    fi
+    return 1
+)
+
+_drive_trash() {
+    local action="${1:-}"
+    [ -n "$action" ] || { _google_error 'drive trash requires LIST or RESTORE'; return 1; }
+    shift
+    case "$action" in
+        list) _drive_trash_list "$@" ;;
+        restore) _drive_trash_restore "$@" ;;
+        *) _google_error 'Unknown drive trash action; use list or restore'; return 1 ;;
+    esac
+}
 
 # Upload preserves bytes and creates a new item in one explicit folder. A staged body prevents source changes during the request.
 _drive_upload() (

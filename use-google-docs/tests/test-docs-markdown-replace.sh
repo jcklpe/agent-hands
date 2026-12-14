@@ -43,5 +43,14 @@ assert links and links[0]["updateTextStyle"]["textStyle"]["link"]["url"] == "htt
 for r in rest:
     rng = next(iter(r.values()))["range"]
     assert 100 <= rng["startIndex"] and rng["endIndex"] <= end + 1, r
+
+# Full-tab set-body must also reset inherited bullets, headings, and bold/italic/link styles before applying Markdown formatting.
+set_reqs, set_final = gdocs.build_tab_setbody_requests("t.0", 250, blocks)
+set_end = 1 + gdocs.utf16_length(set_final)
+assert set_reqs[0] == {"deleteContentRange": {"range": {"startIndex": 1, "endIndex": 249, "tabId": "t.0"}}}, set_reqs[0]
+assert set_reqs[1]["insertText"]["location"] == {"index": 1, "tabId": "t.0"}
+assert set_reqs[2] == {"deleteParagraphBullets": {"range": {"startIndex": 1, "endIndex": set_end, "tabId": "t.0"}}}, set_reqs[2]
+assert set_reqs[3]["updateParagraphStyle"]["paragraphStyle"]["namedStyleType"] == "NORMAL_TEXT"
+assert set_reqs[4]["updateTextStyle"]["fields"] == "bold,italic,link"
 print("docs markdown replace tests passed")
 PYEND
