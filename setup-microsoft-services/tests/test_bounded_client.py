@@ -73,6 +73,17 @@ print(json.dumps({'id':'synthetic','name':'ok','mail':'me@example.com'}))
             with patch.object(c, "_call") as call, self.assertRaises(ValueError): c.request(method, path, body)
             call.assert_not_called()
 
+    def test_sent_folder_lookup_only_reads_the_id(self):
+        client = mod.Client("example", "mail")
+        path = "/me/mailFolders/sentitems?$select=id"
+        with patch.object(client, "_call", return_value={}) as call:
+            client.request("GET", path)
+            call.assert_called_once()
+            call.reset_mock()
+            for method, target in [("PATCH", path), ("GET", path + ",displayName"), ("GET", path.replace("sentitems", "inbox"))]:
+                with self.assertRaises(ValueError): client.request(method, target)
+            call.assert_not_called()
+
     def test_only_guarded_file_attachment_additions_are_allowed(self):
         client = mod.Client("example", "mail")
         payload = {"@odata.type": "#microsoft.graph.fileAttachment", "name": "paper.pdf", "contentType": "application/pdf", "isInline": False, "contentBytes": "eA=="}

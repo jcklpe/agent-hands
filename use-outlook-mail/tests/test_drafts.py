@@ -1,13 +1,59 @@
 """Stateful mailbox tests exercise native reply creation, body preservation and failures."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 from urllib.parse import urlsplit
 
 spec = importlib.util.spec_from_file_location("drafts", Path(__file__).parents[1] / "scripts/drafts.py")
 mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+
+
+class ComposeBodyTests(unittest.TestCase):
+    def test_profile_and_native_list(self):
+        profile = {"account": "me@example.com", "fontFamily": "Arial, sans-serif", "fontSize": "11pt", "lineHeight": 1.5}
+        body = mod.compose_body("Options\n- One & two\n• Three\n", profile, "me@example.com")
+        self.assertIn("font-family:arial,sans-serif;font-size:11pt", body)
+        self.assertIn("margin-bottom:0pt", body)
+        self.assertIn("line-height:1.5", body)
+        with self.assertRaisesRegex(ValueError, "styles differ"):
+            mod.verify_styles(body.replace("line-height:1.5", "line-height:1"), body)
+        self.assertIn("One &amp; two</li>", body)
+        mod.verify_native_lists(body, body)
+        single = mod.compose_body("Options\n- One", profile, "me@example.com")
+        mod.verify_styles(single, single)
+        with self.assertRaisesRegex(ValueError, "native list"):
+            mod.verify_native_lists("<p>Options<br>One &amp; two<br>Three</p>", body)
+        with self.assertRaisesRegex(ValueError, "mailbox"):
+            mod.compose_body("Hello", profile, "other@example.com")
+
+
+class SignatureSelectionTests(unittest.TestCase):
+    def test_configured_signature_is_the_default_and_omission_requires_an_override(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            signature_file = root / "signatures" / "example.json"
+            signature_file.parent.mkdir()
+            canonical = {"account": "me@example.com", "format": "html", "content": "<p>Example Person</p>"}
+            signature_file.write_text(json.dumps(canonical))
+            self.assertEqual(mod.load_draft_signature(root, "example"), canonical)
+            with self.assertRaisesRegex(ValueError, "canonical signature"):
+                mod.load_draft_signature(root, "example", no_signature=True)
+            self.assertIsNone(mod.load_draft_signature(root, "example", no_signature=True, allow_configured_omission=True))
+
+    def test_unconfigured_account_requires_a_signature_or_explicit_omission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "verified --signature-file"):
+                mod.load_draft_signature(root, "example")
+            self.assertIsNone(mod.load_draft_signature(root, "example", no_signature=True))
+            explicit_file = root / "signature.json"
+            explicit = {"account": "me@example.com", "format": "text", "content": "Example Person"}
+            explicit_file.write_text(json.dumps(explicit))
+            self.assertEqual(mod.load_draft_signature(root, "example", explicit_file), explicit)
 
 
 def recipient(email): return {"emailAddress": {"address": email}}
@@ -25,6 +71,7 @@ class Mailbox:
 
     def request(self, method, path, body=None, headers=None, output=None):
         if method == "GET":
+            if urlsplit(path).path == "/me/mailFolders/sentitems": return {"id": "sent"}
             if urlsplit(path).path == "/me/messages/source": return copy.deepcopy(self.source)
             self.reads += 1
             if self.bad_readback and len(self.writes) == 2: raise RuntimeError("failed saved read")
@@ -81,6 +128,35 @@ class Drafts(unittest.TestCase):
         self.assertEqual(self.apply(p)["status"], "draft_verified")
         self.assertTrue(self.client.writes[0][1].endswith("createReplyAll"))
 
+    def sent_source(self):
+        self.client.source.update(parentFolderId="sent", sender=recipient("me@example.com"), toRecipients=[recipient("sender@example.com")])
+        self.client.source["from"] = recipient("me@example.com")
+
+    def test_follow_up_uses_native_reply_all_and_exact_original_audience(self):
+        self.sent_source()
+        with self.assertRaises(ValueError): self.plan()
+        with self.assertRaises(ValueError): self.plan(follow_up=True, reply_all=True)
+        self.client.source["ccRecipients"] = [recipient("cc@example.com")]
+        with self.assertRaisesRegex(ValueError, "Explicit To/CC"): self.plan(follow_up=True)
+        plan = mod.preview(self.client, self.store, "source", "Follow up", ["sender@example.com"], ["cc@example.com"], self.sig, follow_up=True)
+        self.assertEqual(self.apply(plan)["status"], "draft_verified")
+        self.assertTrue(self.client.writes[0][1].endswith("/createReplyAll"))
+        self.assertEqual(set(self.client.writes[1][2]), {"body"})
+
+    def test_follow_up_rejects_ambiguous_sources_before_writing(self):
+        self.sent_source()
+        for key, value in [("from", recipient("other@example.com")), ("sender", recipient("other@example.com")), ("isDraft", True), ("parentFolderId", "inbox"), ("replyTo", [recipient("alias@example.com")]), ("bccRecipients", [recipient("hidden@example.com")]), ("toRecipients", [recipient("me@example.com")]), ("toRecipients", [recipient("other@example.com")])]:
+            with self.subTest(key=key), unittest.mock.patch.dict(self.client.source, {key: value}), self.assertRaises(ValueError):
+                self.plan(follow_up=True)
+        self.assertEqual(self.client.writes, [])
+
+    def test_follow_up_rechecks_folder_before_dispatch(self):
+        self.sent_source()
+        plan = self.plan(follow_up=True)
+        self.client.source["parentFolderId"] = "elsewhere"
+        with self.assertRaisesRegex(ValueError, "Sent Items"): self.apply(plan)
+        self.assertEqual(self.client.writes, [])
+
     def test_reply_to_overrides_sender_without_inference(self):
         self.client.source["replyTo"] = [recipient("reply@example.com")]
         with self.assertRaisesRegex(ValueError, "Explicit To/CC"): self.plan()
@@ -117,6 +193,9 @@ class Drafts(unittest.TestCase):
             'color:blue;color:red', r'c\6flor:blue', 'color:blue/*comment*/',
             'border-top:1px solid url(https://example.com)', 'border-top:99px solid blue',
             'padding-top:-1px', 'margin-top:100vh', 'color:rgb(256,0,0)', 'color:blue;@import:evil',
+            'font-family:url(https://example.com/font)', 'font-size:15vh', 'font-size:100px',
+            'font-weight:bolder', 'font-style:italic!important', 'letter-spacing:-99px',
+            'font-family:Arial;font-family:Calibri', 'text-decoration:none underline',
         ]
         for style in invalid:
             with self.subTest(style=style), self.assertRaises(ValueError):
@@ -132,6 +211,40 @@ class Drafts(unittest.TestCase):
         for saved in (normalized.replace('#0000FF', '#ff0000'), '<p>Reply</p><p>Name</p>' + expected, normalized.replace('border-top-width:1.5pt;', '')):
             with self.subTest(saved=saved), self.assertRaisesRegex(ValueError, 'styles differ'):
                 mod.verify_styles(saved, expected)
+
+    def test_signature_typography_survives_provider_normalization_on_each_text_run(self):
+        self.sig = {
+            **self.sig, "format": "html",
+            "content": '<p style="font-family:Arial,Helvetica,sans-serif;font-size:9.75pt;color:blue"><b>______</b></p>'
+                       '<p style="font-size:12.8px;color:#444"><span style="font-family:Arial"><b>Sa</b>mple </span>'
+                       '<span style="font-family:&quot;Arial Narrow&quot;,sans-serif;font-style:italic;letter-spacing:0.5pt">'
+                       '<u>Program</u></span></p><p style="font-family:monospace;font-weight:700">ID</p>',
+        }
+        normalized = self.sig["content"].replace("9.75pt", "13px").replace("0.5pt", "0.667px")
+        normalized = normalized.replace("<b>Sa</b>", '<span style="font-weight:700">S</span><strong>a</strong>')
+        normalized = normalized.replace("font-family:&quot;Arial Narrow&quot;,sans-serif",
+                                        "font-family:'arial narrow', sans-serif")
+        normalized = normalized.replace("<u>Program</u>", '<span style="text-decoration:underline">Program</span>')
+        request = self.client.request
+
+        def normalize(method, path, body=None, headers=None, output=None):
+            result = request(method, path, body, headers, output)
+            if method == "PATCH":
+                self.client.draft["body"]["content"] = self.client.draft["body"]["content"].replace(
+                    self.sig["content"], normalized)
+            return result
+
+        self.client.request = normalize
+        self.assertEqual(self.apply(self.plan())["status"], "draft_verified")
+        for broken in (
+            normalized.replace("<strong>a</strong>", "a"),
+            normalized.replace("font-family:monospace;", ""),
+            normalized.replace("font-family:'arial narrow', sans-serif;", "font-family:Arial;"),
+            normalized.replace("font-style:italic;", "font-style:normal;"),
+            normalized.replace('text-decoration:underline', 'text-decoration:none'),
+        ):
+            with self.subTest(html=broken), self.assertRaisesRegex(ValueError, 'styles differ'):
+                mod.verify_styles("<p>Reply</p>" + broken + normalized, "<p>Reply</p>" + self.sig["content"])
 
     def test_stripped_style_is_uncertain_and_never_replayed(self):
         self.sig = {**self.sig, "format": "html", "content": '<p style="color:blue">______</p><p>Sample Person</p>'}

@@ -32,6 +32,9 @@ Moves, archive/unarchive, Junk rescue, categories, and folder creation preview b
 
 There is no send, sent reply/forward, direct message deletion or permanent-deletion command. Manual-send reply drafts and Inbox rules have their own boundaries below.
 
+## Canonical body styling
+For new and reply drafts, use the account’s verified [body typography profile and native list input](references/reply-drafts.md#body-typography-and-lists). Match the actual Outlook compose font and size. Write each bullet as a separate `- ` line so it becomes a native list. Check body style, list structure and signature on readback, and distinguish stored HTML from visual checks in Outlook.
+
 ## Manual-send reply drafts
 Use [reply-draft preparation and recovery](references/reply-drafts.md) for the complete input/signature contract and acceptance limits.
 ```sh
@@ -40,9 +43,15 @@ bash scripts/mail draft-apply example --plan OPERATION_ID --hash PREVIEW_SHA256 
 bash scripts/mail draft-status example --plan OPERATION_ID
 bash scripts/mail draft-verify example --plan OPERATION_ID
 ```
+For your own message in Sent Items, use `reply-draft` with `--follow-up` and repeat the original To and CC addresses explicitly. This selects native reply-all. See [sent follow-ups](references/reply-drafts.md#sent-follow-ups) for restrictions.
+
 Preview resolves the exact source and sending account, verifies explicit To/CC against Reply-To and the chosen reply/reply-all intent, and stores the new text/signature/source snapshot privately. Creation requires existing `mail.write_enabled`, the exact preview hash, `--execute` and separate action-time `--allow-draft`. It calls native `createReply` or explicitly selected `createReplyAll`; it never simulates a reply by creating a new message with a `Re:` subject. A mailbox-draft request permits only that unsent draft, never sending.
 
-The generated quotation is retained while new paragraphs and the supplied account-specific signature are prefixed. HTML signatures support bounded inline colors, top/bottom borders and spacing under the [signature input contract](references/reply-drafts.md#inputs-and-signature). Existing draft changes or missing ETags stop population and preserve the created draft for inspection. Independent readback checks unsent state, identity, sender, explicit recipients, conversation, subject, visible paragraph boundaries, supplied signature styles and signature/quote content/resource references. It does not certify every HTML style, visual rendering or recipient-side threading. A signature inside quoted history does not satisfy the new-reply signature requirement. Native signature settings are not read or changed.
+The generated quotation is retained while new paragraphs and the supplied account-specific signature are prefixed. Use a private copy of the account's verified native signature when the user wants its formatting preserved. Preserve the original inline typography down to separately styled letters or words, alongside the divider and links. Check the supplied signature against the source before saving. A plain-text copy or a check of the divider alone does not establish font fidelity. See the [signature input contract](references/reply-drafts.md#inputs-and-signature).
+
+New and reply drafts automatically load the selected account’s verified template from `signatures/ALIAS.json` in the private mail state directory. An approved body, short sign-off or bare name does not authorize omitting that signature. Keep any approved closing words and use the canonical signature for a name-only sign-off. Check the signature in the preview and saved draft. If the user expressly requests omission for a mailbox with a configured signature, use `--no-signature --allow-configured-signature-omission`.
+
+Existing draft changes or missing ETags stop population and preserve the created draft for inspection. Independent readback checks unsent state, identity, sender, explicit recipients, conversation, subject, visible paragraph boundaries, supplied signature styles, and signature and quotation content and links. The style check verifies stored HTML. Use an authorized native preview for any claim about its visual rendering. A signature inside quoted history does not satisfy the new-reply signature requirement. Native signature settings are not read or changed.
 
 A durable dispatch record prevents duplicate creation, including after failed acknowledgment or readback. Returned draft identity is saved before later work. `uncertain_after_dispatch` can leave a blank or partly populated reply draft; inspect status, the saved draft and Outlook Drafts before doing anything else. Never automatically recreate, overwrite user changes, delete or send it. Saved draft body edits have the separate bounded surface below. New messages and local file attachments use the separate bounded commands below. Forwarding remains unavailable.
 

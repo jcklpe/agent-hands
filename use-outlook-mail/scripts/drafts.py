@@ -17,7 +17,7 @@ sys.path.insert(0, str(CAPABILITY_ROOT.parent / "setup-microsoft-services/script
 from runtime_state import location
 from bounded_client import Client, Store, digest, identifier
 
-SELECT = "id,subject,body,from,sender,replyTo,toRecipients,ccRecipients,bccRecipients,conversationId,internetMessageId,isDraft,changeKey,webLink,hasAttachments"
+SELECT = "id,parentFolderId,subject,body,from,sender,replyTo,toRecipients,ccRecipients,bccRecipients,conversationId,internetMessageId,isDraft,changeKey,webLink,hasAttachments"
 PREFER = {'Prefer': 'IdType="ImmutableId", outlook.body-content-type="html"'}
 ATTACHMENT_SELECT = "id,name,contentType,size,isInline"
 EDIT_KIND = "outlook-draft-body-edit-v1"
@@ -68,7 +68,66 @@ def paragraphs(text):
     return "".join("<p>" + "<br>".join(html.escape(line) for line in block.split("\n")) + "</p>" for block in text.replace("\r\n", "\n").replace("\r", "\n").split("\n\n") if block.strip())
 
 
+def compose_body(text, profile, account):
+    paragraphs(text)  # Validate the shared plain-text input contract.
+    typography = ""
+    if profile is not None:
+        required = {"account", "fontFamily", "fontSize"}
+        if not required <= profile.keys() <= required | {"lineHeight"} or address(profile["account"]) != account:
+            raise ValueError("Body style profile does not match the draft mailbox")
+        font = css_font_families(profile["fontFamily"].lower())
+        size = profile["fontSize"].lower()
+        css_typographic_length(size)
+        typography = f"font-family:{font};font-size:{size};"
+        if "lineHeight" in profile:
+            typography += f'line-height:{css_line_height(str(profile["lineHeight"]))};'
+    def render(tag, content, after):
+        style = html.escape(typography + f"margin-top:0;margin-bottom:{after}pt", quote=True)
+        return f'<{tag} style="{style}">{content}</{tag}>'
+
+    blocks = []
+    prose = []
+    bullets = []
+    def flush_prose():
+        if prose:
+            blocks.append(render("p", "<br>".join(map(html.escape, prose)), 8))
+            prose.clear()
+    def flush_list():
+        if bullets:
+            blocks.append(render("ul", "".join(render("li", html.escape(item), 0) for item in bullets), 8))
+            bullets.clear()
+    for line in text.splitlines():
+        bullet = re.fullmatch(r"[-*•] +(.+)", line)
+        if bullet:
+            flush_prose()
+            bullets.append(bullet[1])
+        else:
+            flush_list()
+            if line.strip():
+                prose.append(line)
+            else:
+                flush_prose()
+    flush_prose()
+    flush_list()
+    return "".join(blocks)
+
+
+def verify_native_lists(saved, expected):
+    def tags(content):
+        return re.findall(r"</?(?:ul|ol|li)\b[^>]*>", content, re.I)
+    def shape(content):
+        return [re.match(r"</?\w+", tag).group().lower() for tag in tags(content)]
+    wanted = shape(expected)
+    if wanted and shape(saved)[:len(wanted)] != wanted:
+        raise ValueError("Saved native list structure differs from the preview")
+
+
 COLORS = dict(zip("black silver gray white maroon red purple fuchsia green lime olive yellow navy blue teal aqua".split(), "000000 c0c0c0 808080 ffffff 800000 ff0000 800080 ff00ff 008000 00ff00 808000 ffff00 000080 0000ff 008080 00ffff".split()))
+TEXT_STYLES = {"color", "font-family", "font-size", "font-weight", "font-style",
+               "letter-spacing", "text-decoration-line", "line-height"}
+INLINE_EMPHASIS = {"b": ("font-weight", "700"), "strong": ("font-weight", "700"),
+                   "i": ("font-style", "italic"), "em": ("font-style", "italic"),
+                   "u": ("text-decoration-line", "underline")}
 
 
 def css_color(value):
@@ -89,6 +148,37 @@ def css_length(value, maximum):
     raise ValueError("Signature spacing must be 0–48px and border widths 0–4px (or equivalent pt)")
 
 
+def css_font_families(value):
+    families = []
+    for item in value.split(","):
+        family = item.strip()
+        if len(family) >= 2 and family[0] in ('"', "'") and family[-1] == family[0]:
+            family = family[1:-1]
+        if not re.fullmatch(r"[a-z0-9_-][a-z0-9_ -]{0,79}", family, re.I | re.ASCII):
+            raise ValueError("Signature font-family must be a list of plain font names")
+        families.append(" ".join(family.lower().split()))
+    if len(families) > 12:
+        raise ValueError("Signature font-family supports up to 12 names")
+    return ",".join(families)
+
+
+def css_typographic_length(value, spacing=False):
+    if spacing and value in ("normal", "0"):
+        return "0"
+    match = re.fullmatch(r"(-?\d{1,2}(?:\.\d{1,4})?)(px|pt)", value)
+    if match:
+        number = Decimal(match[1]) * (Decimal(4) / 3 if match[2] == "pt" else 1)
+        if (-12 <= number <= 12 if spacing else 0 < number <= 96):
+            return format(number.quantize(Decimal("0.001")).normalize(), "f") if number else "0"
+    raise ValueError("Signature font-size must be positive and at most 96px; letter spacing is limited to ±12px (or equivalent pt)")
+
+
+def css_line_height(value):
+    if not re.fullmatch(r"[12](?:\.\d{1,3})?", value) or not 1 <= Decimal(value) <= 2:
+        raise ValueError("Use a unitless line height between 1 and 2")
+    return format(Decimal(value).normalize(), "f")
+
+
 def signature_styles(value, strict=True):
     """Validate a small CSS vocabulary; project equivalent provider CSS for readback."""
     result = {}; seen = set()
@@ -101,7 +191,26 @@ def signature_styles(value, strict=True):
         try:
             if not separator or key in seen: raise ValueError("Malformed or duplicate signature style")
             seen.add(key)
-            if key == "color": result[key] = css_color(val)
+            if key in ("color", "background-color"): result[key] = css_color(val)
+            elif key == "font-family": result[key] = css_font_families(val)
+            elif key == "font-size": result[key] = css_typographic_length(val)
+            elif key == "line-height": result[key] = css_line_height(val)
+            elif key == "letter-spacing": result[key] = css_typographic_length(val, spacing=True)
+            elif key == "font-weight":
+                if val in ("normal", "bold"): val = {"normal": "400", "bold": "700"}[val]
+                if not re.fullmatch(r"(?:[1-9]\d{0,2}|1000)", val):
+                    raise ValueError("Unsupported signature font-weight")
+                result[key] = val
+            elif key == "font-style":
+                if val not in ("normal", "italic", "oblique"): raise ValueError("Unsupported signature font-style")
+                result[key] = val
+            elif key in ("text-decoration", "text-decoration-line"):
+                parts = val.split()
+                if ("text-decoration-line" in result or not parts or len(parts) != len(set(parts))
+                    or not set(parts) <= {"none", "underline", "overline", "line-through"}
+                    or ("none" in parts and len(parts) > 1)):
+                    raise ValueError("Unsupported or duplicate signature text decoration")
+                result["text-decoration-line"] = " ".join(sorted(parts))
             elif key in ("margin-top", "margin-bottom", "padding-top", "padding-bottom"):
                 result[key] = css_length(val, 48)
             elif key in ("border-top", "border-bottom"):
@@ -113,10 +222,11 @@ def signature_styles(value, strict=True):
                 elif key.endswith("-color"): result[key] = css_color(val)
                 elif val == "solid": result[key] = val
                 else: raise ValueError("Unsupported border style")
-            else: raise ValueError("Signature styles support color, top/bottom borders, and top/bottom margin/padding only")
+            else: raise ValueError("Unsupported signature style; use bounded typography, colors, spacing and borders")
         except ValueError:
             if strict: raise
-            if key in seen and (key == "color" or key.startswith(("border-", "margin-", "padding-"))): return {}
+            if key in TEXT_STYLES or key in ("text-decoration", "background-color") or key.startswith(("border-", "margin-", "padding-")):
+                return {}
     return result
 
 
@@ -125,7 +235,7 @@ class SignatureHTML(HTMLParser):
         super().__init__(convert_charrefs=True); self.stack = []; self.existing = existing
 
     def handle_starttag(self, tag, attrs):
-        if tag not in ("p", "div", "br", "b", "strong", "i", "em", "span", "a", "ul", "ol", "li"):
+        if tag not in ("p", "div", "br", "b", "strong", "i", "em", "u", "span", "a", "ul", "ol", "li"):
             raise ValueError("Signature HTML supports simple text, paragraphs, emphasis, lists and links only; no images, scripts or remote resources")
         if self.existing:
             if tag != "br": self.stack.append(tag)
@@ -166,10 +276,14 @@ class StyledContent(HTMLParser):
     """Anchor styles to visible character ranges, so quoted styles cannot satisfy new ones."""
     def __init__(self):
         super().__init__(convert_charrefs=True); self.stack = []; self.position = 0; self.records = []; self.hidden = 0
+        self.text_runs = []
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "head"): self.hidden += 1
         styles = signature_styles(dict(attrs).get("style", ""), strict=False)
+        if tag in INLINE_EMPHASIS:
+            key, value = INLINE_EMPHASIS[tag]
+            styles.setdefault(key, value)
         if tag in ("br", "hr", "img", "meta", "link", "input", "area", "base", "col", "embed", "param", "source", "track", "wbr"):
             if styles: self.records.append((self.position, self.position, styles))
         else: self.stack.append((tag, self.position, styles))
@@ -184,20 +298,37 @@ class StyledContent(HTMLParser):
         self.handle_starttag(tag, attrs); self.handle_endtag(tag)
 
     def handle_data(self, value):
-        if not self.hidden: self.position += len(re.sub(r"\s+", "", value))
+        if self.hidden:
+            return
+        end = self.position + len(re.sub(r"\s+", "", value))
+        if end == self.position:
+            return
+        styles = {key: value for _, _, element in self.stack
+                  for key, value in element.items() if key in TEXT_STYLES}
+        if styles:
+            self.text_runs.append((self.position, end, styles))
+        self.position = end
 
 
 def verify_styles(saved, expected, offset=0):
     wanted = StyledContent(); wanted.feed(expected); wanted.close()
-    if not wanted.records: return
     actual = StyledContent(); actual.feed(saved); actual.close()
+    mismatch = "Saved signature styles differ from the preview; inspect the draft without replaying"
     for start, end, styles in wanted.records:
+        layout = {key: value for key, value in styles.items() if key not in TEXT_STYLES}
         start += offset; end += offset
-        retained = {}
-        for a, b, values in actual.records:
-            if (a, b) == (start, end): retained.update(values)
-        if any(retained.get(key) != value for key, value in styles.items()):
-            raise ValueError("Saved signature styles differ from the preview; inspect the draft without replaying")
+        matching = [values for a, b, values in actual.records if (a, b) == (start, end)]
+        if any(all(values.get(key) == value for key, value in layout.items()) for values in matching):
+            continue
+        retained = {key: value for values in matching for key, value in values.items()}
+        if any(retained.get(key) != value for key, value in layout.items()):
+            raise ValueError(mismatch)
+    for start, end, styles in wanted.text_runs:
+        start += offset; end += offset
+        covered = sum(min(b, end) - max(a, start) for a, b, retained in actual.text_runs
+                      if a < end and start < b and all(retained.get(key) == value for key, value in styles.items()))
+        if covered != end - start:
+            raise ValueError(mismatch)
 
 
 def resource_links(content):
@@ -270,6 +401,22 @@ def source_state(value):
     return {k: value.get(k) for k in ("id", "subject", "body", "from", "sender", "replyTo", "toRecipients", "ccRecipients", "conversationId", "internetMessageId", "isDraft", "changeKey")}
 
 
+def follow_up_audience(client, source, account):
+    # Verify folder membership independently of the displayed sender and localized folder name.
+    sent = client.request("GET", "/me/mailFolders/sentitems?$select=id", headers=PREFER)
+    if not sent.get("id") or source.get("parentFolderId") != sent["id"] or source.get("isDraft") is not False:
+        raise ValueError("Follow-up requires a non-draft message in Sent Items")
+    if any(address((source.get(key) or {}).get("emailAddress", {}).get("address")) != account for key in ("from", "sender")):
+        raise ValueError("Follow-up requires the selected mailbox as both sender and author")
+    if source.get("bccRecipients") != [] or source.get("replyTo") != []:
+        raise ValueError("Follow-up does not support BCC or custom Reply-To")
+    to = recipients(source["toRecipients"])
+    cc = recipients(source["ccRecipients"])
+    if not to or account in to + cc or set(to) & set(cc) or len(to + cc) > 50:
+        raise ValueError("Ambiguous or unsupported follow-up audience")
+    return {"to": to, "cc": cc, "bcc": []}
+
+
 def audience(source, account, reply_all):
     own = address(account)
     reply = recipients(source.get("replyTo") or [source.get("from", {})])
@@ -285,22 +432,24 @@ def audience(source, account, reply_all):
     return {"to": sorted(to), "cc": sorted(cc), "bcc": []}
 
 
-def preview(client, store, message, text, to, cc, signature_data=None, no_signature=False, reply_all=False):
+def preview(client, store, message, text, to, cc, signature_data=None, no_signature=False, reply_all=False, body_profile=None, follow_up=False):
     identity = client.identity(); account = address(identity.get("mail") or identity["userPrincipalName"])
     source = read_message(client, message)
-    expected = audience(source, account, reply_all)
+    if follow_up and reply_all:
+        raise ValueError("Choose either a follow-up or a received-message reply-all")
+    expected = follow_up_audience(client, source, account) if follow_up else audience(source, account, reply_all)
     requested = {"to": sorted(address(v) for v in to), "cc": sorted(address(v) for v in cc), "bcc": []}
     if expected != requested: raise ValueError("Explicit To/CC must match the selected reply intent and source Reply-To; review recipients before creating a draft")
     if (signature_data is None) == (not no_signature): raise ValueError("Supply one verified account signature or explicitly choose --no-signature")
-    reply_html = paragraphs(text)
+    reply_html = compose_body(text, body_profile, account)
     sig = signature(signature_data, account) if signature_data is not None else ""
     if sig and any(line in lines(reply_html) for line in lines(sig)):
         raise ValueError("New text duplicates a signature line; keep the supplied signature separate")
-    plan = store.plan({"kind": "outlook-reply-draft-v1", "alias": client.alias, "identity": identity, "account": account, "source": source_state(source), "sourceHash": digest(source_state(source)), "audience": expected, "replyAll": reply_all, "replyHTML": reply_html, "signatureHTML": sig, "signatureOmitted": no_signature})
+    plan = store.plan({"kind": "outlook-reply-draft-v1", "alias": client.alias, "identity": identity, "account": account, "source": source_state(source), "sourceHash": digest(source_state(source)), "audience": expected, "replyAll": reply_all or follow_up, "followUp": follow_up, "replyHTML": reply_html, "signatureHTML": sig, "signatureOmitted": no_signature})
     return {"status": "preview", **plan, "attachments": "No new attachments; provider-generated quoted inline attachments may remain", "quote": "The provider-generated reply history will be retained and verified after creation. No signature setting is read or changed.", "manualSendOnly": True}
 
 
-def preview_new(client, store, subject, text, to, cc, signature_data=None, no_signature=False):
+def preview_new(client, store, subject, text, to, cc, signature_data=None, no_signature=False, body_profile=None):
     if not subject.strip() or len(subject) > 255 or any(ord(c) < 32 for c in subject):
         raise ValueError("Supply a nonempty subject of at most 255 characters without control characters")
     identity = client.identity(); account = address(identity.get("mail") or identity["userPrincipalName"])
@@ -310,7 +459,7 @@ def preview_new(client, store, subject, text, to, cc, signature_data=None, no_si
         raise ValueError("Supply one to fifty unique explicit recipients")
     if (signature_data is None) == (not no_signature):
         raise ValueError("Supply one verified account signature or explicitly choose --no-signature")
-    reply_html = paragraphs(text)
+    reply_html = compose_body(text, body_profile, account)
     sig = signature(signature_data, account) if signature_data is not None else ""
     if sig and any(line in lines(reply_html) for line in lines(sig)):
         raise ValueError("New text duplicates a signature line; keep the supplied signature separate")
@@ -328,6 +477,7 @@ def verify_new(client, plan, draft_id):
     if lines(saved["body"]["content"]) != lines(plan["bodyHTML"]) or resource_links(saved["body"]["content"]) != resource_links(plan["bodyHTML"]):
         raise ValueError("New draft content differs from the preview")
     verify_styles(saved["body"]["content"], plan["bodyHTML"])
+    verify_native_lists(saved["body"]["content"], plan["bodyHTML"])
     return {"status": "draft_verified", "draft": draft_id, "manualSendOnly": True, "webLink": safe_link(saved.get("webLink"))}
 
 
@@ -381,6 +531,7 @@ def verify_saved(saved, plan, created):
     if resource_links(saved["body"]["content"]) != resource_links(created["originalHTML"] + plan["signatureHTML"]):
         raise ValueError("Quoted/signature resource references changed")
     verify_styles(saved["body"]["content"], plan["replyHTML"] + plan["signatureHTML"])
+    verify_native_lists(saved["body"]["content"], plan["replyHTML"] + plan["signatureHTML"])
     return {"status": "draft_verified", "draft": saved["id"], "manualSendOnly": True, "webLink": safe_link(saved.get("webLink")), "limits": "Stored paragraphs, supplied signature styles, recipients, account, conversation and quote content checked; visual rendering and recipient-side threading remain unverified."}
 
 
@@ -647,6 +798,8 @@ def apply(client, store, operation, expected_hash, execute, allow_draft):
     if client.identity() != plan["identity"]: raise ValueError("Mailbox identity changed")
     source = read_message(client, plan["source"]["id"])
     if digest(source_state(source)) != plan["sourceHash"]: raise ValueError("Source changed since preview; no draft was created")
+    if plan.get("followUp") and (not plan["replyAll"] or follow_up_audience(client, source, plan["account"]) != plan["audience"]):
+        raise ValueError("Follow-up recipients changed since preview")
     store.dispatch(operation, {"status": "uncertain_after_dispatch", "source": source["id"], "hash": plan["hash"]})
     result = {"operation": operation, "status": "uncertain_after_dispatch", "manualSendOnly": True, "replayAllowed": False}
     try:
@@ -680,14 +833,33 @@ def apply(client, store, operation, expected_hash, execute, allow_draft):
     return result
 
 
+def load_draft_signature(mail_root, alias, signature_file=None, no_signature=False, allow_configured_omission=False):
+    configured = mail_root / "signatures" / (alias + ".json")
+    if allow_configured_omission and not no_signature:
+        raise ValueError("--allow-configured-signature-omission requires --no-signature")
+    if no_signature:
+        if (configured.exists() or configured.is_symlink()) and not allow_configured_omission:
+            raise ValueError("This mailbox has a canonical signature. Omit the flags to use it. Use --no-signature --allow-configured-signature-omission only when the user explicitly requested omission.")
+        return None
+    path = Path(signature_file) if signature_file else configured
+    if not path.is_file():
+        raise ValueError("Supply a verified --signature-file or configure the mailbox signature; use --no-signature only when the user explicitly requests omission")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__); subs = parser.add_subparsers(dest="command", required=True)
     p = subs.add_parser("reply-draft"); p.add_argument("alias"); p.add_argument("--message", required=True); p.add_argument("--body-file", required=True)
-    p.add_argument("--to", action="append", required=True); p.add_argument("--cc", action="append", default=[]); p.add_argument("--reply-all", action="store_true")
-    signatures = p.add_mutually_exclusive_group(required=True); signatures.add_argument("--signature-file"); signatures.add_argument("--no-signature", action="store_true")
+    p.add_argument("--to", action="append", required=True); p.add_argument("--cc", action="append", default=[])
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--reply-all", action="store_true")
+    mode.add_argument("--follow-up", action="store_true", help="Reply to the original To and CC on your own Sent Items message")
+    signatures = p.add_mutually_exclusive_group(); signatures.add_argument("--signature-file"); signatures.add_argument("--no-signature", action="store_true")
+    p.add_argument("--allow-configured-signature-omission", action="store_true")
     p = subs.add_parser("new-draft"); p.add_argument("alias"); p.add_argument("--subject", required=True); p.add_argument("--body-file", required=True)
     p.add_argument("--to", action="append", required=True); p.add_argument("--cc", action="append", default=[])
-    signatures = p.add_mutually_exclusive_group(required=True); signatures.add_argument("--signature-file"); signatures.add_argument("--no-signature", action="store_true")
+    signatures = p.add_mutually_exclusive_group(); signatures.add_argument("--signature-file"); signatures.add_argument("--no-signature", action="store_true")
+    p.add_argument("--allow-configured-signature-omission", action="store_true")
     p = subs.add_parser("edit-draft"); p.add_argument("alias"); p.add_argument("--message", required=True); p.add_argument("--body-file", required=True)
     p = subs.add_parser("read-draft"); p.add_argument("alias"); p.add_argument("--message", required=True)
     p = subs.add_parser("attach-draft"); p.add_argument("alias"); p.add_argument("--message", required=True); p.add_argument("--file", action="append", required=True)
@@ -697,13 +869,17 @@ def main(argv=None):
     for command in ("draft-apply", "draft-status", "draft-verify"):
         p = subs.add_parser(command); p.add_argument("alias"); p.add_argument("--plan", required=True)
         if command == "draft-apply": p.add_argument("--hash", required=True); p.add_argument("--execute", action="store_true"); p.add_argument("--allow-draft", action="store_true")
-    args = parser.parse_args(argv); client = Client(args.alias, "mail"); store = Store(location("mail") / ".draft-state", args.alias)
+    args = parser.parse_args(argv); client = Client(args.alias, "mail"); mail_root = location("mail"); store = Store(mail_root / ".draft-state", args.alias)
+    body_profile = None
+    if args.command in ("reply-draft", "new-draft"):
+        data = load_draft_signature(mail_root, args.alias, args.signature_file, args.no_signature, args.allow_configured_signature_omission)
+        profile_path = mail_root / "body-styles" / (args.alias + ".json")
+        if profile_path.is_file():
+            body_profile = json.loads(profile_path.read_text(encoding="utf-8"))
     if args.command == "reply-draft":
-        data = json.loads(Path(args.signature_file).read_text()) if args.signature_file else None
-        result = preview(client, store, args.message, Path(args.body_file).read_text(), args.to, args.cc, data, args.no_signature, args.reply_all)
+        result = preview(client, store, args.message, Path(args.body_file).read_text(), args.to, args.cc, data, args.no_signature, args.reply_all, body_profile, follow_up=args.follow_up)
     elif args.command == "new-draft":
-        data = json.loads(Path(args.signature_file).read_text()) if args.signature_file else None
-        result = preview_new(client, store, args.subject, Path(args.body_file).read_text(encoding="utf-8"), args.to, args.cc, data, args.no_signature)
+        result = preview_new(client, store, args.subject, Path(args.body_file).read_text(encoding="utf-8"), args.to, args.cc, data, args.no_signature, body_profile)
     elif args.command == "edit-draft": result = preview_edit(client, store, args.message, Path(args.body_file).read_text(encoding="utf-8"))
     elif args.command == "attach-draft": result = preview_attachments(client, store, args.message, args.file)
     elif args.command == "read-draft":

@@ -100,7 +100,8 @@ fi
             attachment_content = re.fullmatch(r"/me/messages/" + segment + r"/attachments/" + segment, parsed.path) and not parsed.query
             attachment_add = method == "POST" and re.fullmatch(r"/me/messages/" + segment + r"/attachments", parsed.path) and not parsed.query
             new_draft = method == "POST" and path == "/me/messages"
-            allowed = method == "GET" and (resource or attachment_metadata or attachment_content) or method == "PATCH" and resource and not parsed.query or method == "POST" and re.fullmatch(r"/me/messages/" + segment + r"/createReply(?:All)?", parsed.path) and not parsed.query or attachment_add or new_draft
+            sent_folder = path == "/me/mailFolders/sentitems?$select=id" and body is None
+            allowed = method == "GET" and (resource or sent_folder or attachment_metadata or attachment_content) or method == "PATCH" and resource and not parsed.query or method == "POST" and re.fullmatch(r"/me/messages/" + segment + r"/createReply(?:All)?", parsed.path) and not parsed.query or attachment_add or new_draft
             if new_draft:
                 if not isinstance(body, dict) or set(body) != {"subject", "body", "toRecipients", "ccRecipients"} or not isinstance(body["body"], dict) or set(body["body"]) != {"contentType", "content"} or body["body"]["contentType"] != "HTML":
                     raise ValueError("Only an explicit unsent draft body, subject and recipients are supported")
