@@ -549,13 +549,18 @@ class Client:
             url += ("&" if urllib.parse.urlsplit(url).query else "?") + query
         return url
 
-    def request(self, method, target, params=None, data=None):
+    def request(self, method, target, params=None, data=None, *, json_data=None):
         """Send one API request. Reads retry throttling a bounded number of times; writes are never retried or redirected."""
         method = method.upper()
         url = self.url_for(target, params)
         body = urllib.parse.urlencode(_encode(data)).encode("utf-8") if data is not None else None
         headers = {"Accept": ACCEPT, "User-Agent": USER_AGENT}
-        if body is not None:
+        if json_data is not None:
+            if data is not None:
+                raise CanvasError("input_invalid", "Choose either form or JSON data")
+            body = json.dumps(json_data, separators=(",", ":")).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        elif body is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         redirected, attempt = False, 0
         while True:

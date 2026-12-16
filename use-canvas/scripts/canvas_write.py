@@ -15,7 +15,7 @@ from urllib.parse import urlsplit,urljoin,quote
 
 from canvas_auth import CanvasError, id_string, parse_json, verify_identity
 
-COMMANDS=('create-page','edit-page','revert-page','create-assignment','edit-assignment','create-module','edit-module','add-module-item','edit-module-item','create-announcement','edit-announcement','upload-file','submit-assignment','comment-submission','reply-discussion','create-test-discussion')
+COMMANDS=('create-page','edit-page','revert-page','create-assignment','edit-assignment','create-module','edit-module','add-module-item','edit-module-item','create-announcement','edit-announcement','upload-file','submit-assignment','comment-submission','reply-discussion','create-test-discussion','create-section','assign-module-section')
 PAGE_COMMANDS={'create-page','edit-page','revert-page'}
 VOLATILE={'read_state','unread_count','subscribed','last_reply_at','url','preview_url','canvadoc_session_url','thumbnail_url','avatar_url','avatar_image_url','edited_by','last_edited_by'}
 
@@ -62,7 +62,9 @@ def add_commands(commands, canvas_id):
             p.add_argument('--points',type=float)
             p.add_argument('--submission-type',action='append',choices=['online_text_entry','online_url','online_upload','none','not_graded','on_paper'])
             p.add_argument('--assignment-group',type=canvas_id)
-        if name in {'edit-module','add-module-item','edit-module-item'}: p.add_argument('--module',type=canvas_id,required=True)
+        if name in {'edit-module','add-module-item','edit-module-item','assign-module-section'}: p.add_argument('--module',type=canvas_id,required=True)
+        if name=='create-section': p.add_argument('--name',required=True)
+        if name=='assign-module-section': p.add_argument('--section',type=canvas_id,required=True)
         if name in {'create-module','edit-module','add-module-item','edit-module-item'}: p.add_argument('--position',type=int)
         if name in {'create-module','edit-module'}:
             p.add_argument('--unlock-at')
@@ -160,6 +162,22 @@ def html_normalized(text):
     for node in list(soup.find_all(string=True)):
         if isinstance(node,NavigableString) and not node.find_parent(['pre','code']): node.replace_with(re.sub(r'\s+',' ',str(node)))
     return str(soup).strip()
+
+
+def module_override(row,module_id):
+    if id_string(row.get('context_module_id'))!=module_id:
+        raise CanvasError('malformed','Canvas returned an override for the wrong module')
+    result={'id':id_string(row.get('id'))}
+    targets=[key for key in ('course_section','students','group') if row.get(key) is not None]
+    if len(targets)!=1:
+        raise CanvasError('unsupported_override','An existing module override cannot be safely preserved')
+    key=targets[0]
+    value=row[key]
+    if key=='students' and isinstance(value,list) and all(isinstance(x,dict) for x in value):
+        return dict(result,title=row.get('title'),student_ids=sorted(id_string(x.get('id')) for x in value))
+    if key!='students' and isinstance(value,dict):
+        return dict(result,**{key+'_id':id_string(value.get('id'))})
+    raise CanvasError('unsupported_override','An existing module override cannot be safely preserved')
 
 
 class Builder:
@@ -363,6 +381,42 @@ class Builder:
         self.step('POST' if create else 'PUT',path,fields,expected,out='module' if create else None,prefix='module',read_path=collection+'/$module.id' if create else path,order={'path':collection,'expected':order})
         if create and a.published:
             self.step('PUT',collection+'/$module.id',{'published':True},{'id':'$module.id','published':True},prefix='module')
+
+    def section(self):
+        name=self.args.name.strip()
+        if not name:
+            raise CanvasError('input_invalid','A section name is required')
+        path=self.base+'/sections'
+        if any(row.get('name','').casefold()==name.casefold() for row in self.listing(path)):
+            raise CanvasError('duplicate','A course section with that name already exists')
+        self.change('name',None,name)
+        self.step('POST',path,{'name':name},{'id':'$section.id','name':name,'course_id':self.args.course},
+                  out='section',prefix='course_section',read_path='/api/v1/sections/$section.id')
+
+    def module_section(self):
+        a=self.args
+        self.permission('manage_course_content_edit')
+        path=self.base+'/modules/'+a.module
+        module=self.get(path)
+        if id_string(module.get('id'))!=a.module:
+            raise CanvasError('malformed','Canvas returned the wrong module')
+        section=self.get('/api/v1/sections/'+a.section)
+        if id_string(section.get('id'))!=a.section or id_string(section.get('course_id'))!=a.course:
+            raise CanvasError('input_invalid','The target section must belong to the selected course')
+        path+='/assignment_overrides'
+        existing=[module_override(row,a.module) for row in self.listing(path)]
+        if len({row['id'] for row in existing})!=len(existing):
+            raise CanvasError('malformed','Canvas returned duplicate override IDs')
+        if any(row.get('course_section_id')==a.section for row in existing):
+            raise CanvasError('duplicate','The module is already assigned to that section')
+        if not existing:
+            self.plan['effects'].append('Module visibility changes from everyone to the selected section')
+        self.plan['effects'].append({'module_name':module.get('name'),'section_name':section.get('name')})
+        desired=[*existing,{'course_section_id':a.section}]
+        self.change('overrides',existing,desired)
+        payload=[{'id':row['id']} for row in existing]+[{'course_section_id':a.section}]
+        self.steps.append({'method':'PUT','path':path,'fields':{'overrides':payload},'json':True,
+                           'readback':{'path':path,'fields':{},'module_overrides':desired}})
 
     def module_items(self):
         a=self.args;create=a.command=='add-module-item'
@@ -584,11 +638,13 @@ class Builder:
 
     def build(self):
         self.context()
-        self.plan['target']={key+'_id':getattr(self.args,key) for key in ('page','assignment','module','item','topic','folder','replace','revision') if getattr(self.args,key,None) is not None}
+        self.plan['target']={key+'_id':getattr(self.args,key) for key in ('page','assignment','module','item','topic','folder','replace','revision','section') if getattr(self.args,key,None) is not None}
         command=self.args.command
         if command in PAGE_COMMANDS: self.pages()
         elif command in {'create-assignment','edit-assignment'}: self.assignments()
         elif command in {'create-module','edit-module'}: self.modules()
+        elif command=='create-section': self.section()
+        elif command=='assign-module-section': self.module_section()
         elif command in {'add-module-item','edit-module-item'}: self.module_items()
         elif command in {'create-announcement','edit-announcement'}: self.announcements()
         elif command=='create-test-discussion':
@@ -640,7 +696,7 @@ def matches(actual,expected,key=''):
 class Executor:
     def __init__(self,builder,history,upload_sender=None,downloader=None,smoke=None):
         self.builder,self.reader,self.client,self.history=builder,builder.reader,builder.client,history
-        self.variables={key+'.id':str(getattr(builder.args,key)) for key in ('page','assignment','module','item','topic','folder','replace','revision') if getattr(builder.args,key,None) is not None}
+        self.variables={key+'.id':str(getattr(builder.args,key)) for key in ('page','assignment','module','item','topic','folder','replace','revision','section') if getattr(builder.args,key,None) is not None}
         self.sent=0;self.verified=[];self.warnings=[]
         self.operation=uuid.uuid4().hex
         self.upload_sender=upload_sender
@@ -656,13 +712,14 @@ class Executor:
         self.history._append(row)
         return row['record_id']
 
-    def request(self,method,path,fields=None,custom=None):
+    def request(self,method,path,fields=None,custom=None,*,json_body=False):
         self.current_step+=1
         record=self.journal('uncertain',steps=[{'step':self.current_step,'method':method,'path':urlsplit(path).path if path.startswith('/') else 'upload-storage'}])
         self.active_record=record
         self.sent+=1
         self.phase='sending'
-        result=custom() if custom else parse_json(self.client.request(method,path,data=fields))
+        payload={'json_data':fields} if json_body else {'data':fields}
+        result=custom() if custom else parse_json(self.client.request(method,path,**payload))
         self.phase='after_send'
         # Readback for a multi-request upload is deferred until all three requests complete.
         return result,record
@@ -673,6 +730,17 @@ class Executor:
 
     def readback(self,step):
         check=substitute(step['readback'],self.variables)
+        if 'module_overrides' in check:
+            module_id=self.builder.args.module
+            actual=[module_override(row,module_id) for row in self.client.paginate(check['path']).items]
+            for expected in check['module_overrides']:
+                candidates=[i for i,row in enumerate(actual) if all(row.get(k)==v for k,v in expected.items())]
+                if len(candidates)!=1:
+                    raise CanvasError('readback_mismatch','Module section or preserved override differs on readback')
+                actual.pop(candidates[0])
+            if actual:
+                raise CanvasError('readback_mismatch','Readback returned unexpected module overrides')
+            return {'id':module_id}
         if check.get('entry_list'):
             entries=self.client.paginate(check['path'],{'ids[]':check['fields']['id']}).items
             record=next((x for x in entries if str(x.get('id'))==check['fields']['id']),None)
@@ -758,7 +826,7 @@ class Executor:
                         if 'upload' in step:
                             record=self.upload(step)
                         else:
-                            response,pending=self.request(step['method'],step['path'],step['fields'])
+                            response,pending=self.request(step['method'],step['path'],step['fields'],json_body=step.get('json',False))
                             if step.get('out'):
                                 if not isinstance(response,dict): raise CanvasError('malformed','Canvas returned no created resource')
                                 self.variables[step['out']+'.id']=id_string(response.get(step['readback']['resource']))

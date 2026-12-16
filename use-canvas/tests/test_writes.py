@@ -43,6 +43,20 @@ class WritesTest(unittest.TestCase):
         self.assertEqual(code,0,result)
         return result
 
+    def test_role_section_creation_and_module_assignment_preserve_existing_targets(self):
+        section=self.execute('create-section','--name','Career Coaches')['target_ids']['section.id']
+        prior={'id':'42','context_module_id':'10','title':'Existing learners','students':[{'id':'601'}]}
+        self.fixture.module_overrides['10']=[prior]
+        self.execute('assign-module-section','--module','10','--section',section)
+        self.assertEqual(self.fixture.writes[-1][2],{'overrides':[{'id':'42'},{'course_section_id':section}]})
+        self.assertEqual(self.fixture.module_overrides['10'][0],prior)
+
+    def test_module_section_preview_rejects_cross_course_target(self):
+        self.fixture.sections.append({'id':'50','course_id':'456','name':'Other course'})
+        with self.assertRaisesRegex(CanvasError,'must belong to the selected course'):
+            self.preview('assign-module-section','--module','10','--section','50')
+        self.assertEqual(self.fixture.writes,[])
+
     def test_all_fifteen_commands_preview_without_writes(self):
         self.fixture.data['announcements'][0].update(delayed_post_at='2026-12-01T12:00:00Z',posted_at=None)
         cases={

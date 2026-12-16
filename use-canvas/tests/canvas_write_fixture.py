@@ -41,6 +41,7 @@ class WriteFixture(CanvasFixture):
         self.items={'10':self.data['items'],'11':self.data['modules'][1]['items']}
         for mid,items in self.items.items():
             for item in items: item.update(module_id=mid,indent=0)
+        self.sections=[];self.module_overrides={}
         self.writes=[];self.uploads=[];self.sequence=10000
         self.revisions={('courses','123','789'):[{'revision_id':'11','body':'<p>Old revision.</p>'},{'revision_id':'12','body':self.data['pages'][0]['body']}]}
         for revision in self.revisions[('courses','123','789')]: revision.update(title=self.data['pages'][0]['title'],url=self.data['pages'][0]['url'])
@@ -60,15 +61,17 @@ class WriteFixture(CanvasFixture):
         assert token==TOKEN
         assert urlsplit(url).netloc==urlsplit(ORIGIN).netloc
         path=urlsplit(url).path
-        fields=form(body)
+        fields=json.loads(body) if headers.get('Content-Type')=='application/json' else form(body)
         self.writes.append((method,path,fields))
         if path in self.fail_before: return reply({'message':'synthetic refusal'},self.fail_before[path])
         value=self.mutate(method,path,fields)
         if path in self.fail_after: raise CanvasError('network_error','Synthetic connection closed after sending')
-        return reply(value)
+        return reply(value,204 if path.endswith('/assignment_overrides') else 200)
 
     def route(self,path,params):
         if path in self.overrides: return self.overrides[path]
+        if path.startswith('/api/v1/sections/'):
+            return next(row for row in self.sections if row['id']==path.split('/')[-1])
         if path.startswith('/api/v1/files/'):
             fid=path.split('/')[4]
             return next(f for f in self.data['files'] if f['id']==fid)
@@ -78,6 +81,8 @@ class WriteFixture(CanvasFixture):
         bits=path.split('/')
         if len(bits)<6: return super().route(path,params)
         context,cid=bits[3:5];tail='/'.join(bits[5:])
+        if tail=='sections': return self.sections
+        if tail.endswith('/assignment_overrides'): return self.module_overrides.get(tail.split('/')[1],[])
         if tail=='files/quota': return {'quota':1000000,'quota_used':380}
         if tail=='files': return [f for f in self.data['files'] if self.file_context[f['id']]==(context,cid)]
         if tail.startswith('folders/'):
@@ -119,6 +124,17 @@ class WriteFixture(CanvasFixture):
 
     def mutate(self,method,path,fields):
         bits=path.split('/');context,cid=bits[3:5];tail='/'.join(bits[5:])
+        if tail=='sections':
+            section={'id':self.new_id(),'course_id':cid,'name':fields['course_section']['name']}
+            self.sections.append(section)
+            return section
+        if tail.endswith('/assignment_overrides'):
+            mid=tail.split('/')[1]
+            prior={row['id']:row for row in self.module_overrides.get(mid,[])}
+            self.module_overrides[mid]=[prior[row['id']] if 'id' in row else
+                {'id':self.new_id(),'context_module_id':mid,'course_section':{'id':row['course_section_id']}}
+                for row in fields['overrides']]
+            return None
         if tail=='files' or tail.endswith('/submissions/self/files'):
             fid=next((f['id'] for f in self.data['files'] if f['display_name']==fields['name'] and fields['on_duplicate']=='overwrite' and self.file_context[f['id']]==(context,cid)),None) or self.new_id()
             meta={'id':fid,'display_name':fields['name'],'filename':fields['name'],'size':fields['size'],'content-type':fields['content_type'],'folder_id':fields.get('parent_folder_id','80'),'url':ORIGIN+'/files/'+fid+'/download'}

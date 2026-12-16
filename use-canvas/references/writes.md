@@ -30,6 +30,8 @@ All commands take `ALIAS`, one context, `--json`, `--history-dir`, `--execute` a
 | `revert-page` | `--page ID --revision ID`. Course or group. Shows current versus chosen revision body, then checks the resulting body and revision. |
 | `create-assignment` | `--name`, body, `--due-at`, `--unlock-at`, `--lock-at`, `--points`, repeated `--submission-type`, `--assignment-group`, `--published`. Starts unpublished. External-tool authoring is excluded. |
 | `edit-assignment` | `--assignment ID` plus the supported assignment fields. Base-date changes warn about existing overrides; the tool never sends assignment overrides. |
+| `create-section` | Course and `--name`. Creates one named section and verifies its course, ID and name. Refuses an existing case-insensitive name. Canvas evaluates section-creation permission. |
+| `assign-module-section` | Course, `--module ID` and `--section ID` in the same course. Adds one section to the module’s Assign To rules and checks the entire saved rule set. |
 | `create-module` | `--name`, `--position`, `--unlock-at`, `--sequential`, repeated `--prerequisite`, `--published`. Prerequisites must precede the module. Publication is a second action after creation/readback. |
 | `edit-module` | `--module ID` plus the supported module fields. Checks resulting order and publication on readback. |
 | `add-module-item` | `--module ID --type TYPE`; Page uses `--page`, Assignment/File/Discussion/Quiz use `--content-id`, ExternalUrl uses `--url --title`, SubHeader uses `--title`. Optional position and indent. Resolves referenced resources in the course first. Quiz reads here are metadata for the reference, not questions. |
@@ -42,6 +44,9 @@ All commands take `ALIAS`, one context, `--json`, `--history-dir`, `--execute` a
 | `reply-discussion` | `--topic ID --body-file`, optional `--entry ID` to answer an entry. Course or group. Shows the topic, audience and answered entry; refuses an identical message already posted by the user. |
 
 Duplicate names refuse by default. `--allow-duplicate` can explicitly allow supported resource duplicates. Announcement duplicate checks use title and message; module-item checks use the referenced content. File collisions have their own explicit choices and never use `--allow-duplicate`.
+
+## Section-based modules
+`assign-module-section` retains every existing override by ID and adds the requested section. The first override changes visibility from everyone to the selected section. A module assigned to several sections requires one reviewed addition per section. Canvas replaces the full override set on each write. Avoid concurrent edits to the same module because Canvas does not provide a conditional update for this endpoint. The command refuses a cross-course section, a duplicate assignment or an override it cannot verify. Readback establishes saved configuration. Learner visibility requires an authorized student context for each section. Neither command enrolls users or publishes content.
 
 ## Bodies, dates and notifications
 Bodies must be UTF-8 files. `.md` converts to HTML using the locked converter; `.html` is sent as supplied. The preview shows the resulting HTML. There is no fixed body-size limit. Replacing current iframe/media/styled HTML from Markdown refuses unless `--accept-loss` is supplied after review; HTML input explicitly supplies the intended replacement. Submission comments are plain text rather than Markdown-rendered HTML.
