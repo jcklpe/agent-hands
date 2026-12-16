@@ -21,7 +21,13 @@ DOMAINS = {
     "jp": ("accounts.zoho.jp", "www.zohoapis.jp"),
     "ca": ("accounts.zohocloud.ca", "www.zohoapis.ca"),
 }
-SCOPE = "ZohoBooks.banking.READ"
+BANKING_SCOPE = "ZohoBooks.banking.READ"
+FINANCE_SCOPES = frozenset({"ZohoBooks.settings.READ", BANKING_SCOPE, "ZohoBooks.accountants.READ"})
+BOOKKEEPING_SCOPES = FINANCE_SCOPES | {
+    "ZohoBooks.banking.CREATE",
+    "ZohoBooks.banking.UPDATE",
+    "ZohoBooks.accountants.CREATE",
+}
 MAX_RESPONSE = 10 * 1024 * 1024
 CLIENT_FIELDS = ("client_id", "client_secret")
 
@@ -82,15 +88,23 @@ def token_for(profile, *, code=None):
         raise ZohoError("Zoho refused the OAuth grant. Check the region, client, and grant validity.")
     if data.get("api_domain", f"https://{api_host}") != f"https://{api_host}":
         raise ZohoError("Zoho returned an API domain that differs from the selected region")
-    if data.get("scope") and set(re.split(r"[,\s]+", data["scope"].strip())) != {SCOPE}:
-        raise ZohoError("The grant includes a different scope. Use only ZohoBooks.banking.READ.")
+    scopes = {BANKING_SCOPE}
+    if profile.get("bookkeeping"):
+        scopes = BOOKKEEPING_SCOPES
+    elif profile.get("finance"):
+        scopes = FINANCE_SCOPES
+    granted = data.get("scope")
+    if granted and set(re.split(r"[,\s]+", granted.strip())) != scopes:
+        raise ZohoError(f"The grant's scopes differ from this profile. Use {','.join(sorted(scopes))}.")
     return data
 
 
 def read_books(profile, token, path, **query):
     _, api_host = DOMAINS[profile["region"]]
-    query["organization_id"] = profile["organization_id"]
-    data = request_json(f"https://{api_host}/books/v3{path}?{urlencode(query)}", token=token)
+    if path != "/organizations":
+        query["organization_id"] = profile["organization_id"]
+    suffix = f"?{urlencode(query)}" if query else ""
+    data = request_json(f"https://{api_host}/books/v3{path}{suffix}", token=token)
     if data.get("code") != 0:
         code = data.get("code")
         suffix = f" (code {code})" if type(code) is int else ""
@@ -98,15 +112,42 @@ def read_books(profile, token, path, **query):
     return data
 
 
+def organization_id_for(profile, token, expected_name):
+    def normalize(name):
+        words = re.findall(r"[a-z0-9]+", name.casefold())
+        if words and words[-1] in {"inc", "incorporated", "corporation", "corp", "llc"}:
+            words.pop()
+        return words
+
+    data = read_books(profile, token, "/organizations")
+    expected = normalize(expected_name)
+    matches = [
+        row for row in data.get("organizations", [])
+        if row.get("is_org_active") is not False
+        and normalize(str(row.get("name") or "")) == expected
+    ]
+    if not expected or len(matches) != 1:
+        raise ZohoError("Could not identify one active organization by that name. Use its exact name or ID.")
+    found = str(matches[0].get("organization_id") or "")
+    try:
+        return numeric_id(found)
+    except argparse.ArgumentTypeError:
+        raise ZohoError("Zoho returned an invalid organization ID") from None
+
+
+def stored_value(store, name):
+    result = store.lookup(name)
+    if not result.value:
+        raise ZohoError(f"{name} is missing from the shared credential store")
+    return result.value
+
+
 def resolve_client(store, profile):
     resolved = profile.copy()
     for field in CLIENT_FIELDS:
         name = profile.get(f"{field}_key")
         if name:
-            result = store.lookup(name)
-            if not result.value:
-                raise ZohoError(f"{name} is missing from the shared credential store")
-            resolved[field] = result.value
+            resolved[field] = stored_value(store, name)
         if not isinstance(resolved.get(field), str) or not resolved[field]:
             raise ZohoError("The saved Zoho Books account is missing an OAuth client value")
     return resolved
@@ -141,35 +182,55 @@ def load_profile(store, key):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Authorize a Zoho Books banking reader")
+    parser = argparse.ArgumentParser(description="Connect a Zoho Books organization and verify access with read calls")
     parser.add_argument("alias", type=key_for)
     parser.add_argument("--region", required=True, choices=DOMAINS)
-    parser.add_argument("--organization-id", type=numeric_id, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--organization-id", type=numeric_id)
+    target.add_argument("--organization-name")
+    access = parser.add_mutually_exclusive_group()
+    access.add_argument("--finance", action="store_true", help="Use settings, banking, and accountant read scopes")
+    access.add_argument("--bookkeeping", action="store_true",
+                        help="Also request bookkeeping scopes and verify with read calls")
     for field in ("client-id", "client-secret"):
         source = parser.add_mutually_exclusive_group(required=True)
         source.add_argument(f"--{field}-file", type=Path)
         source.add_argument(f"--{field}-key", type=credential_name)
-    parser.add_argument("--grant-code-file", type=Path, required=True)
+    grant = parser.add_mutually_exclusive_group(required=True)
+    grant.add_argument("--grant-code-file", type=Path)
+    grant.add_argument("--grant-code-key", type=credential_name)
     args = parser.parse_args()
+    finance = args.finance or args.bookkeeping
+    if args.organization_name and not finance:
+        parser.error("--organization-name requires --finance or --bookkeeping")
     try:
         store = Store()
         if store.lookup(args.alias).value:
             raise ZohoError("That account alias already has a grant. Use a new alias for setup.")
-        profile = {"region": args.region, "organization_id": args.organization_id}
+        profile = {"region": args.region, "organization_id": args.organization_id,
+                   "finance": finance, "bookkeeping": args.bookkeeping}
         for field in CLIENT_FIELDS:
             name = getattr(args, f"{field}_key")
             if name:
                 profile[f"{field}_key"] = name
             else:
                 profile[field] = getattr(args, f"{field}_file").read_text().strip()
-        code = args.grant_code_file.read_text().strip()
+        code = (stored_value(store, args.grant_code_key) if args.grant_code_key
+                else args.grant_code_file.read_text()).strip()
         if not code:
             raise ZohoError("The OAuth grant code is empty")
         tokens = token_for(resolve_client(store, profile), code=code)
         profile["refresh_token"] = tokens.get("refresh_token")
         if not profile["refresh_token"]:
             raise ZohoError("Zoho did not return a refresh token. Create a fresh Self Client grant.")
-        read_books(profile, tokens["access_token"], "/bankaccounts", page=1, per_page=1)
+        access_token = tokens["access_token"]
+        if args.organization_name:
+            profile["organization_id"] = organization_id_for(profile, access_token, args.organization_name)
+        elif finance:
+            read_books(profile, access_token, "/organizations")
+        read_books(profile, access_token, "/bankaccounts", page=1, per_page=1)
+        if finance:
+            read_books(profile, access_token, "/chartofaccounts", page=1, per_page=1)
         notices = store.save(args.alias, json.dumps(profile))
         _, source = load_profile(store, args.alias)
         print(json.dumps({"status": "verified", "source": source, "notices": notices}))

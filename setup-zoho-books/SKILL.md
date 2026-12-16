@@ -1,19 +1,25 @@
 ---
 name: setup-zoho-books
-description: "Connect an authorized Zoho Books organization to Agent Hands using a Self Client OAuth grant for read-only banking and reconciliation access."
+description: "Connect an authorized Zoho Books organization to Agent Hands using a Self Client OAuth grant for narrowly scoped Finance access."
 ---
 
 # Setup Zoho Books
-Use the [shared credential store](../setup-credentials/SKILL.md) and its locked uv environment. The user signs into the [Zoho API Console](https://api-console.zoho.com/) in the same data center as their Books organization and creates or opens a Self Client. In Generate Code, use exactly `ZohoBooks.banking.READ`, select Zoho Books and the intended organization when prompted, and choose an expiration that allows immediate exchange. Find the numeric organization ID in the Books application or its organization settings.
+Use the [shared credential store](../setup-credentials/SKILL.md) and its locked uv environment. Open a Self Client in the [Zoho API Console](https://api-console.zoho.com/) in the Books organization's data center. Generate a fresh authorization code for the chosen access mode.
 
-Use the private prompt to obtain a fresh grant code. Reuse client credentials already in the shared store. For a new client, obtain the client ID and secret in separate private inputs. Pass transient input file paths to the setup command and keep the values out of chat, command arguments, exports, and logs. Run from the Agent Hands root:
+| Mode | Zoho scopes |
+| --- | --- |
+| Banking reads with a known organization ID | `ZohoBooks.banking.READ` |
+| Finance reads and organization discovery via `--finance` | `ZohoBooks.settings.READ,ZohoBooks.banking.READ,ZohoBooks.accountants.READ` |
+| Finance reads and bookkeeping authorization via `--bookkeeping` | `ZohoBooks.settings.READ,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.banking.UPDATE,ZohoBooks.accountants.READ,ZohoBooks.accountants.CREATE` |
+
+If the client ID, client secret, and authorization code are already in Infisical, pass their lookup names. Use the Books organization name to discover its ID in Finance and bookkeeping modes.
 
 ```sh
-uv run --project setup-credentials --locked python -B setup-zoho-books/scripts/zoho_books_api.py example --region us --organization-id 123456789 --client-id-file /private/input/client-id --client-secret-file /private/input/client-secret --grant-code-file /private/input/grant-code
+uv run --project setup-credentials --locked python -B setup-zoho-books/scripts/zoho_books_api.py example --region us --bookkeeping --organization-name "Example Organization" --client-id-key EXAMPLE_ZOHO_CLIENT_ID --client-secret-key EXAMPLE_ZOHO_CLIENT_SECRET --grant-code-key EXAMPLE_ZOHO_GRANT_CODE
 ```
 
-If the client ID and secret already live in the credential store, use `--client-id-key LOOKUP_NAME` and `--client-secret-key LOOKUP_NAME` in place of the two client files. The profile keeps the lookup names and refresh token. Later reads resolve the client values from those same names. Only the grant code needs a transient secret input in this mode.
+Use `--organization-id` to identify the organization by ID. Private transient files are also supported through `--client-id-file`, `--client-secret-file`, and `--grant-code-file`. Keep all grant and client values out of chat, command arguments, exports, and logs.
 
-The command exchanges the code, verifies a banking read for that organization, and saves the OAuth profile under `ZOHO_BOOKS_<ALIAS>_OAUTH` through the shared credential store. It refuses to replace an existing alias. End temporary input access using the prompt's normal cleanup. Use [Zoho Books](../use-zoho-books/SKILL.md) for normal reads. The OAuth client and banking scope confer access only within Zoho's actual organization and user permissions. No direct bank login, feed changes, or book edits are part of setup.
+Setup exchanges the code, verifies access using reads, and saves the refresh token and account binding under `ZOHO_BOOKS_<ALIAS>_OAUTH`. It retains lookup names when the client credentials already live in the shared store. It refuses to replace an existing alias. Use [Zoho Books](../use-zoho-books/SKILL.md) for operational reads. A bookkeeping grant requires an independently approved ledger operation and a command that implements that operation.
 
 [Self Client OAuth](https://www.zoho.com/accounts/protocol/oauth/self-client/authorization-code-flow.html) · [Zoho Books API](https://www.zoho.com/books/api/v3/oauth/)

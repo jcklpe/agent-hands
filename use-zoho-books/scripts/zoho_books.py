@@ -1,4 +1,4 @@
-"""Read bounded banking data from one configured Zoho Books organization."""
+"""Read bounded banking and accounting data from one configured Zoho Books organization."""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +20,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("accounts")
     commands.add_parser("balances")
+    commands.add_parser("chart-of-accounts")
+    commands.add_parser("journals")
     history = commands.add_parser("reconciliations")
     history.add_argument("account_id", type=numeric_id)
     transactions = commands.add_parser("transactions")
@@ -33,6 +35,10 @@ def main():
     path = "/bankaccounts"
     if args.command == "balances":
         path += "/balances"
+    elif args.command == "chart-of-accounts":
+        path = "/chartofaccounts"
+    elif args.command == "journals":
+        path = "/journals"
     elif args.command == "reconciliations":
         path += f"/{args.account_id}/reconciliations"
     elif args.command == "transactions":
@@ -43,6 +49,8 @@ def main():
                       date_end=args.end.isoformat())
     try:
         profile, source = load_profile(Store(), args.alias)
+        if args.command in {"chart-of-accounts", "journals"} and not profile.get("finance"):
+            raise ZohoError("This command needs a Zoho Books Finance profile.")
         if source == "keyring-backup":
             print("Infisical is unavailable. Using the last verified local grant.", file=sys.stderr)
         token = token_for(profile)["access_token"]
