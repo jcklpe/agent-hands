@@ -50,10 +50,10 @@ export async function configureQuestion(page,question,previous){
  try{
  if(await page.getByRole('menu').count())await page.keyboard.press('Escape');
  const title=page.getByRole('textbox',{name:/^Question title /});
- if(await title.count()===0)await page.locator('[data-automation-id="questionWrapper"]').last().click();
+ if(!previous&&await title.count()===0)await page.locator('[data-automation-id="questionWrapper"]').last().click();
  await title.waitFor();
  if(await title.count()!==1)fail('question_unverified','Select exactly one question editor.');
- const current=await title.innerText();
+ const current=await title.evaluate(element=>'value' in element?element.value:element.innerText);
  const expected=previous?[previous.title]:['Question',question.title];
  if(!expected.includes(current))fail('stale_question','The active question contains unexpected wording; no overwrite was sent.');
  const options=page.getByRole('textbox',{name:'Choice Option Text Please enter a name for this option.',exact:true});

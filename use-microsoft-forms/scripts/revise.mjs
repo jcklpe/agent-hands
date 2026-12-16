@@ -108,13 +108,13 @@ export async function runRevision(args) {
     const cards=page.locator('[data-automation-id="questionWrapper"], [data-automation-id="questionDesignerCard"]');
     if(await cards.count()!==before.questions.length)fail('question_count_mismatch','The existing question count changed.');
     const card=cards.nth(index);
-    if(await card.getAttribute('data-automation-id')==='questionWrapper')await card.click();
+    if(await card.getAttribute('data-automation-id')==='questionWrapper')await card.press('Enter');
     await editor.configureQuestion(page,question,previous);
    });
   }
   for(const question of steps.appended)await mutate('append '+question.id,async()=>{
    const last=page.locator('[data-automation-id="questionWrapper"], [data-automation-id="questionDesignerCard"]').last();
-   if(await last.getAttribute('data-automation-id')==='questionWrapper')await last.click();
+   if(await last.getAttribute('data-automation-id')==='questionWrapper')await last.press('Enter');
    await editor.beginQuestion(page,question);
    await editor.configureQuestion(page,question);
   });
