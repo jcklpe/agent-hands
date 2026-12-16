@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timezone
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -179,6 +180,60 @@ def cmd_post(args):
     return 0
 
 
+def schedule_time(value):
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("--at needs an ISO date/time with UTC offset, e.g. 2030-01-15T08:32:00-06:00")
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise argparse.ArgumentTypeError("--at requires an explicit UTC offset; do not rely on the computer's time zone")
+    if result.microsecond:
+        raise argparse.ArgumentTypeError("--at must use whole seconds")
+    return result
+
+
+def validate_schedule_time(at):
+    post_at = int(at.timestamp())
+    delay = post_at - time.time()
+    if delay <= 0 or delay > 120 * 86400:
+        raise support.SlackError("--at must be in the future and within 120 days; choose an explicit date/time with UTC offset")
+    return post_at
+
+
+def cmd_schedule(args):
+    post_at = validate_schedule_time(args.at)
+    if not re.fullmatch(r"[CGD][A-Z0-9]+", args.channel):
+        raise support.SlackError("--channel needs a resolved Slack conversation ID (C..., G... or D...)")
+    acct = support.account(args.alias)
+    text = support.read_text(args)
+    support.verify_identity(acct)
+    support.print_message_plan("schedule", acct, support.channel_label(acct, args.channel), None, text)
+    print(f"Scheduled time: {args.at.isoformat()} / {args.at.astimezone(timezone.utc).isoformat()} (post_at={post_at})")
+    if not args.execute:
+        print("DRY RUN: nothing was scheduled. Re-run with --execute after approval.")
+        return 0
+    validate_schedule_time(args.at)
+    try:
+        result = support.call(acct, "chat.scheduleMessage", {"channel": args.channel, "text": text, "post_at": post_at}, json_body=True)
+    except support.SlackError as exc:
+        raise support.SlackError(f"{exc}\nDo not retry automatically: inspect `scheduled` for this channel with the same account before retrying.") from exc
+    scheduled_id = result.get("scheduled_message_id")
+    print(f"Slack accepted scheduling request: id={scheduled_id}, channel={result.get('channel')}, post_at={result.get('post_at')}")
+    if not scheduled_id or result.get("channel") != args.channel or str(result.get("post_at")) != str(post_at):
+        raise support.SlackError("Scheduling response did not confirm the requested ID/channel/time; inspect `scheduled` before retrying. The message may already be queued.")
+    print("Queued, not delivered. Use `scheduled` with the same account to verify pending content; no message permalink exists yet.")
+    return 0
+
+
+def cmd_scheduled(args):
+    acct = support.account(args.alias)
+    support.verify_identity(acct)
+    messages = support.paged(acct, "chat.scheduledMessages.list", {"channel": args.channel, "limit": 100}, "scheduled_messages")
+    print("Pending messages scheduled through this API token only; excludes messages scheduled in Slack's UI.")
+    print(json.dumps(messages, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_dm(args):
     acct = support.account(args.alias)
     text = support.read_text(args)
@@ -193,6 +248,69 @@ def cmd_dm(args):
     if not channel:
         raise support.SlackError("conversations.open returned no channel")
     send(acct, channel, text, None)
+    return 0
+
+
+def cmd_channel_membership(args):
+    if not re.fullmatch(r"[CG][A-Z0-9]+", args.channel):
+        raise support.SlackError("--channel needs a resolved Slack channel ID. Use the channels command.")
+    if not re.fullmatch(r"[UW][A-Z0-9]+", args.user):
+        raise support.SlackError("--user needs one resolved Slack user ID. Use the users command.")
+
+    acct = support.account(args.alias)
+    support.verify_identity(acct)
+    if args.user == acct["user_id"]:
+        raise support.SlackError("Choose another workspace member. These commands do not join or leave channels as you.")
+
+    channel = support.call(acct, "conversations.info", {"channel": args.channel}).get("channel") or {}
+    if (
+        channel.get("id") != args.channel or not channel.get("name")
+        or not (channel.get("is_channel") or channel.get("is_group"))
+        or any(channel.get(flag) for flag in ("is_im", "is_mpim", "is_archived"))
+    ):
+        raise support.SlackError("Select an active public or private workspace channel using the channels command.")
+
+    user = support.call(acct, "users.info", {"user": args.user}).get("user") or {}
+    if user.get("id") != args.user or user.get("is_stranger") or user.get("team_id", acct["team_id"]) != acct["team_id"]:
+        raise support.SlackError("Could not verify that user in this workspace. Resolve the exact account with the users command.")
+    if channel.get("is_ext_shared") and (
+        channel.get("context_team_id") != acct["team_id"] or user.get("team_id") != acct["team_id"]
+    ):
+        raise support.SlackError("For Slack Connect, the channel context and the user's home workspace must match the acting workspace.")
+
+    invite = args.command == "channel-invite"
+    if invite and user.get("deleted"):
+        raise support.SlackError("That Slack account is deactivated. Resolve an active account with the users command.")
+
+    members_request = {"channel": args.channel, "limit": 200}
+    members = support.paged(acct, "conversations.members", members_request, "members", require_list=True)
+    if acct["user_id"] not in members:
+        raise support.SlackError("The acting account must already be a member of the target channel.")
+
+    name = (user.get("profile") or {}).get("real_name") or user.get("real_name") or user.get("name") or args.user
+    target = f"#{channel['name']} ({args.channel})"
+    print(f"Slack {'invite' if invite else 'remove'} plan: {name} ({args.user}) in {target}")
+    print(f"Account: {acct['alias']} (team {acct['team_id']}, acting as user {acct['user_id']})")
+    if (args.user in members) == invite:
+        print(f"No change needed. {name} is already {'a member' if invite else 'absent'}.")
+        return 0
+    if not args.execute:
+        print("DRY RUN: no membership changed. Re-run with --execute after approval.")
+        return 0
+
+    method, user_field = ("conversations.invite", "users") if invite else ("conversations.kick", "user")
+    try:
+        support.call(acct, method, {"channel": args.channel, user_field: args.user}, json_body=True)
+    except (support.SlackError, OSError, ValueError) as exc:
+        raise support.SlackError(f"{exc}\nCheck the current channel membership before retrying.") from exc
+
+    try:
+        members = support.paged(acct, "conversations.members", members_request, "members", require_list=True)
+    except (support.SlackError, OSError, ValueError) as exc:
+        raise support.SlackError(f"Slack accepted the request, but membership readback failed. Inspect {target} before retrying. {exc}") from exc
+    if acct["user_id"] not in members or (args.user in members) != invite:
+        raise support.SlackError(f"Slack accepted the request, but membership readback did not confirm the change. Inspect {target} before retrying.")
+    print(f"Verified {name} ({args.user}) {'is a member of' if invite else 'was removed from'} {target}.")
     return 0
 
 
@@ -216,6 +334,17 @@ def build_parser():
         p = sub.add_parser(name); p.add_argument("alias"); p.add_argument("--channel"); p.add_argument("--thread-ts"); p.add_argument("--url", help="message URL; replies in its thread")
         p.add_argument("--text"); p.add_argument("--text-file"); p.add_argument("--execute", action="store_true"); p.set_defaults(func=cmd_post)
     p = sub.add_parser("dm"); p.add_argument("alias"); p.add_argument("--user", required=True); p.add_argument("--text"); p.add_argument("--text-file"); p.add_argument("--execute", action="store_true"); p.set_defaults(func=cmd_dm)
+    p = sub.add_parser("schedule", help="preview or schedule a message at an explicit date/time with UTC offset")
+    p.add_argument("alias"); p.add_argument("--channel", required=True); p.add_argument("--at", required=True, type=schedule_time); p.add_argument("--text"); p.add_argument("--text-file"); p.add_argument("--execute", action="store_true"); p.set_defaults(func=cmd_schedule)
+    p = sub.add_parser("scheduled", help="list pending API-scheduled messages visible to this token")
+    p.add_argument("alias"); p.add_argument("--channel", required=True); p.set_defaults(func=cmd_scheduled)
+    for command, action in (("channel-invite", "invite a user to"), ("channel-remove", "remove a user from")):
+        p = sub.add_parser(command, help=f"preview or {action} an existing workspace channel")
+        p.add_argument("alias")
+        p.add_argument("--channel", required=True)
+        p.add_argument("--user", required=True)
+        p.add_argument("--execute", action="store_true")
+        p.set_defaults(func=cmd_channel_membership)
     return parser
 
 

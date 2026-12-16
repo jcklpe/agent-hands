@@ -169,12 +169,14 @@ def call(acct, method, params=None, json_body=False):
     return body
 
 
-def paged(acct, method, params, key, limit=None, max_pages=20):
+def paged(acct, method, params, key, limit=None, max_pages=20, *, require_list=False):
     """Follow response_metadata.next_cursor. Fails loudly rather than returning a silently truncated result."""
     results = []
     cursor = None
     for _ in range(max_pages):
         page = call(acct, method, dict(params, cursor=cursor))
+        if require_list and not isinstance(page.get(key), list):
+            raise SlackError(f"{method}: invalid {key} page. Inspect the target before retrying.")
         results.extend(page.get(key) or [])
         if limit and len(results) >= limit:
             return results[:limit]
