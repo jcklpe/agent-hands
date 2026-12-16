@@ -125,10 +125,15 @@ export function compareForm(spec,actual){
   if(question.type==='choice'&&JSON.stringify(saved.options.map(normalized))!==JSON.stringify(question.options.map(normalized)))fail('options_unverified','Saved choices for question '+(index+1)+' differ in wording or order.');
  });
 }
-export async function verifyForm(page,spec){
- const intro=await readIntroduction(page);
+export async function readForm(page){
+ const introduction=await readIntroduction(page);
  const questions=await page.locator('[data-automation-id="questionWrapper"]').evaluateAll(elements=>elements.map(el=>({label:el.getAttribute('aria-label'),options:[...el.querySelectorAll('[data-automation-id="questionChoiceOptionContainer"]')].map(v=>v.innerText)})));
- const actual={introduction:intro,questions};compareForm(spec,actual);
+ return {introduction,questions};
+}
+export async function verifyForm(page,spec){
+ const actual=await readForm(page);
+ const {introduction:intro,questions}=actual;
+ compareForm(spec,actual);
  let verifiedBranches=0;
  if(spec.questions.some(q=>q.branches||q.next)){
   await openBranching(page,spec.questions);
