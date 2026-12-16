@@ -11,7 +11,7 @@ files meta ALIAS ITEM_ID [--drive DRIVE_ID] [--json]
 files resolve-link ALIAS HTTPS_SHARING_URL [--json]
 files download ALIAS ITEM_ID --out PATH [--drive DRIVE_ID] [--force]
 files upload ALIAS LOCAL_FILE --parent FOLDER_ID [--drive DRIVE_ID] [--name NAME] [--execute]
-files replace ALIAS ITEM_ID --file LOCAL_FILE [--drive DRIVE_ID] [--execute]
+files replace ALIAS ITEM_ID --file LOCAL_FILE [--drive DRIVE_ID] [--execute]  # non-Word targets
 files create-folder ALIAS --parent FOLDER_ID --name NAME [--drive DRIVE_ID] [--execute]
 files create-page-draft ALIAS --site SITE_ID --spec JSON [--expected-sha256 HASH --execute]
 files update-page-draft ALIAS --site SITE_ID --page PAGE_ID --spec JSON [--expected-sha256 HASH --execute]

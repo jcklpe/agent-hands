@@ -56,6 +56,8 @@ _m365_get() {
         */items/folder-1:/*) return 1 ;;
         */items/nb-1) printf '%s\n' '{"id":"nb-1","name":"Example Notebook","folder":{},"package":{"type":"oneNote"}}' ;;
         */items/new-1) printf '%s\n' '{"id":"new-1","name":"notes.md","size":12,"webUrl":"https://example/notes.md","parentReference":{"driveId":"d1"}}' ;;
+        */items/word-name) printf '%s\n' '{"name":"Guide.DOCX","file":{"mimeType":"application/octet-stream"},"eTag":"tag"}' ;;
+        */items/word-mime) printf '%s\n' '{"name":"Guide","file":{"mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},"eTag":"tag"}' ;;
         */items/file-1) if [ -f "${WORK}/replaced" ]; then printf '%s\n' '{"id":"file-1","name":"plan.md","size":12,"webUrl":"https://example/plan.md","parentReference":{"driveId":"d1"}}'; else printf '%s\n' '{"id":"file-1","name":"plan.md","size":5,"eTag":"\"etag-7\"","file":{"mimeType":"text/markdown"},"webUrl":"https://example/plan.md","parentReference":{"driveId":"d1","path":"/drive/root:/Shared"},"lastModifiedDateTime":"2026-10-01T00:00:00Z","lastModifiedBy":{"user":{"displayName":"Example Person"}}}'; fi ;;
         *) return 1 ;;
     esac
@@ -83,6 +85,12 @@ M365_ACCOUNTS_PATH="${WORK}/write.json"
 out="$(_m365_files_upload example "${WORK}/notes.md" --parent folder-1 --execute)"
 printf '%s\n' "$out" | grep -F -- "Uploaded (confirmed by readback): notes.md | item_id: new-1" >/dev/null || fail "upload execute"
 grep -F -- 'conflictBehavior=fail' "${WORK}/writes.log" | grep -F -- '--upload-file' >/dev/null || fail "upload call"
+
+for item in word-name word-mime; do
+    expect_fail _m365_files_replace example "$item" --file "${WORK}/notes.md"
+    expect_fail _m365_files_replace example "$item" --file "${WORK}/notes.md" --execute
+    if grep -F "/items/$item/content" "${WORK}/writes.log"; then fail "Word replacement reached transport"; fi
+done
 
 out="$(_m365_files_replace example file-1 --file "${WORK}/notes.md")"
 printf '%s\n' "$out" | grep -F -- "Now: 5 bytes, modified 2026-10-01T00:00:00Z by Example Person" >/dev/null || fail "replace plan"

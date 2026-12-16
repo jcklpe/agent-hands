@@ -185,7 +185,7 @@ _m365_files_upload() {
     printf '%s' "$parent_item" | jq -e '.folder != null' >/dev/null || { _m365_error "--parent is not a folder: $(printf '%s' "$parent_item" | jq -r '.name')"; return 1; }
     _m365_files_refuse_special "$parent_item" "upload into" || return 1
     if _m365_get "$alias" "${parent_url}:/$(_m365_uri_encode "$name")" --data-urlencode '$select=id' >/dev/null 2>&1; then
-        _m365_error "A file named '$name' already exists in that folder; use 'files replace' to change it"
+        _m365_error "A file named '$name' already exists in that folder; upload only creates new files"
         return 1
     fi
     _m365_say "Microsoft 365 file upload plan:"
@@ -226,6 +226,13 @@ _m365_files_replace() {
     current="$(_m365_get "$alias" "$url" --data-urlencode '$select=id,name,size,eTag,file,folder,package,webUrl,parentReference,lastModifiedDateTime,lastModifiedBy')" || return 1
     printf '%s' "$current" | jq -e '.file != null' >/dev/null || { _m365_error "Item is not a file: $(printf '%s' "$current" | jq -r '.name')"; return 1; }
     _m365_files_refuse_special "$current" "replace" || return 1
+    if printf '%s' "$current" | jq -e '
+        ((.name // "") | test("\\.(doc[xmb]?|dot[xm]?|rtf)$"; "i"))
+        or ((.file.mimeType // "") | test("wordprocessingml|ms-?word|vnd\\.ms-word|(^|/)rtf($|;)"; "i"))
+    ' >/dev/null; then
+        _m365_error "Whole-file replacement is disabled for existing Word documents. Use the live Word CLI to edit the document in place."
+        return 1
+    fi
     _m365_say "Microsoft 365 file replace plan:"
     _m365_say "Account: $alias"
     printf '%s' "$current" | jq -r '"Remote file: " + ((.parentReference.path // "") + "/" + .name), "Now: " + ((.size // 0) | tostring) + " bytes, modified " + (.lastModifiedDateTime // "?") + " by " + (.lastModifiedBy.user.displayName // "?"), "URL: " + (.webUrl // "")'

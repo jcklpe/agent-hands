@@ -6,7 +6,7 @@ description: "Search, inspect, download and organize OneDrive/SharePoint files; 
 # Use Microsoft Files
 Requires [setup-microsoft-services](../setup-microsoft-services/SKILL.md) and `files.enabled` for the account. [Setup](../setup-microsoft-services/SKILL.md) explains delegated authorization. This capability has its own small Python 3.11+ uv environment for output publication and auditing; Bash 3.2, jq, and the selected provider runtime are required. No mail, calendar, workbook, or private workspace dependency is needed.
 
-For supported in-place text edits to an existing cloud Word DOCX, use [Word Documents](../use-word-documents/SKILL.md) by default. It prepares the add-in headlessly for an authorized editing target and saves through Word coauthoring. This capability still owns file discovery/downloads and explicitly requested whole-file transfers; do not use replacement as an automatic fallback for Word editing failures or active locks.
+Use [Word Documents](../use-word-documents/SKILL.md) for edits to an existing cloud DOCX, including documents open in Word. Use `files upload` to create a Word file under a new name. Upload refuses an existing name, and `files replace` refuses existing Word files. If the live Word CLI lacks a needed operation, report the gap. Microsoft Files still handles discovery, downloads, and explicitly requested whole-file replacement of non-Word outputs such as generated PDFs and images.
 
 For supported in-place cloud PowerPoint text editing on macOS, use [PowerPoint Presentations](../use-powerpoint-presentations/SKILL.md). Its owned headless browser handles authorized add-in setup and guarded slide-shape edits; file discovery/downloads and explicitly authorized whole-file transfers stay here. Do not replace an open presentation through Graph as an automatic fallback for coauthoring or setup failures.
 
@@ -30,6 +30,8 @@ bash scripts/files replace example ITEM_ID --drive DRIVE_ID --file /chosen/path/
 bash scripts/files create-folder example --parent FOLDER_ID --drive DRIVE_ID --name "Reports"
 ```
 These commands read current remote metadata even in preview. Add `--execute` only for an authorized target and payload. Execution also requires `files.write_enabled`; reads retain the existing broad Files.ReadWrite.All grant. Upload/folder creation request conflict refusal. Replacement requires a current ETag and sends If-Match. OneNote files/notebooks and invalid parent types are refused. Simple uploads are limited to 250 MiB; upload sessions are not implemented. Organization commands below add bounded same-drive move/rename and recycle-bin deletion. Sharing changes and permanent deletion remain unavailable.
+
+For a revision, identify the existing shared item and its native editing skill before using a file transfer. A lock on that item is a reason to try a supported live edit or retain the revision privately until the item is available. Upload a sibling only when the user separately requests another shared deliverable. After a revision, verify the shared item identity and link.
 
 Successful writes receive metadata readback: upload checks name/size, replacement checks size, and folder creation checks name/folder type. These checks do not verify every byte or prove recoverability from version history. A failed readback can follow an applied write; do not retry blindly. An initial name-existence probe cannot distinguish every lookup failure, so the write's explicit conflictBehavior=fail remains essential.
 
