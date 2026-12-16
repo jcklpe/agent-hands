@@ -2,6 +2,7 @@
 Use this file as a short map; detailed reasoning and task state belong in the relevant spike pair.
 
 ## Active
+- [Psono inventory and move previews](docs/active-spikes/psono-inventory.md) · [validation](docs/active-spikes/psono-inventory.todo.md). Local tests pass. Live dummy-folder check pending.
 - [Service credentials](docs/active-spikes/service-credentials.md): one credential lookup with Infisical as the primary store and each machine's OS credential store (through `keyring`) as the backup, for macOS, Linux and Windows, built as [setup-credentials](setup-credentials/SKILL.md); [tasks](docs/active-spikes/service-credentials.todo.md).
 
 ## Recently completed
