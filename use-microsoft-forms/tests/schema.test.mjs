@@ -25,3 +25,29 @@ test('hash ignores object key order but detects wording and option ordering chan
  assert.equal(digest({a:1,b:2}),digest({b:2,a:1}));
  const s=spec(),u=spec();u.questions[0].options.reverse();assert.notEqual(digest(s),digest(u));
 });
+
+test('plans populated-form field edits, appended questions and forward destinations',async()=>{
+ const {revisionSteps}=await import('../scripts/revise.mjs');
+ const before=spec(), after=spec();
+ after.questions[1].title='Describe the support available';
+ after.questions[0].branches.No='partner';
+ after.questions.push({id:'partner',title:'Partner role',type:'text',required:false});
+ assert.deepEqual(revisionSteps(before,after),{edits:[1],appended:after.questions.slice(3)});
+ assert.equal(before.questions[1].title,'Describe support');
+});
+
+test('refuses changes that discard or reinterpret existing response fields',async()=>{
+ const {revisionSteps}=await import('../scripts/revise.mjs');
+ for(const modify of [
+  s=>s.questions.pop(),
+  s=>{s.questions[1].id='replacement';},
+  s=>{s.questions[1].type='date';delete s.questions[1].longAnswer;},
+  s=>{s.questions[0].options.reverse();},
+  s=>{delete s.questions[0].branches;},
+ ]){
+  const after=spec();
+  modify(after);
+  assert.throws(()=>revisionSteps(spec(),after));
+ }
+ assert.throws(()=>revisionSteps(spec(),spec()),{code:'no_changes'});
+});

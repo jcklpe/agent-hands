@@ -11,11 +11,14 @@ import {validateSpec,digest,fail} from './schema.mjs';
 import {preview,readPlan,paths,apply as applyPlan} from './plans.mjs';
 import {extremePath} from './preview-paths.mjs';
 const exec=promisify(execFile), emit=value=>process.stdout.write(JSON.stringify(value)+'\n');
-const help='forms apply ALIAS --plan ID --hash SHA256 --execute --allow-form-write\nforms verify ALIAS --plan ID\nforms visual ALIAS --plan ID --out ABSOLUTE_DIRECTORY\nforms validate --spec FILE\nforms preview ALIAS --spec FILE --url EXACT_EMPTY_FORM_DESIGN_URL\nforms author ALIAS --plan ID --hash SHA256 --execute --allow-form-write\nforms status ALIAS --plan ID\nAuthor accepts bounded commands on stdin: inspect, introduce, begin, configure, build-remaining, branch, verify, quit. It never sends invitations or submits responses.';
+const help='forms revise-preview ALIAS --url URL --before FILE --spec FILE\nforms revise-apply ALIAS --plan ID --hash SHA256 --execute --allow-form-write\nforms apply ALIAS --plan ID --hash SHA256 --execute --allow-form-write\nforms verify ALIAS --plan ID\nforms visual ALIAS --plan ID --out ABSOLUTE_DIRECTORY\nforms validate --spec FILE\nforms preview ALIAS --spec FILE --url EXACT_EMPTY_FORM_DESIGN_URL\nforms author ALIAS --plan ID --hash SHA256 --execute --allow-form-write\nforms status ALIAS --plan ID\nAuthor accepts bounded commands on stdin: inspect, introduce, begin, configure, build-remaining, branch, verify, quit. It never sends invitations or submits responses.';
 let context,release;
 async function cleanup(){const closing=context,unlock=release;context=null;release=null;try{if(closing)await closing.close();}finally{if(unlock)unlock();}}
 const stop=()=>{void cleanup().finally(()=>process.exit(130));};process.once('SIGINT',stop);process.once('SIGTERM',stop);
 try{
+ if(['revise-preview','revise-apply'].includes(process.argv[2])){
+  await (await import('./revise.mjs')).runRevision(process.argv.slice(2));
+ }else{
  const {positionals,values}=parseArgs({allowPositionals:true,strict:true,options:{spec:{type:'string'},url:{type:'string'},plan:{type:'string'},hash:{type:'string'},out:{type:'string'},execute:{type:'boolean'},'allow-form-write':{type:'boolean'},resume:{type:'boolean'},help:{type:'boolean'}}});
  const [command,alias,...rest]=positionals;
  if(values.help||!command)console.log(help);
@@ -31,7 +34,7 @@ try{
     if(command==='preview'){const plan=preview(account,profile,readJSON(values.spec),values.url);emit({status:'preview',operation:plan.id,hash:plan.hash,target:plan.target,account:profile.userPrincipalName,spec:plan.spec});}
     else if(command==='apply'){
      if(!values.execute||!values['allow-form-write'])fail('execute_required','Apply requires --execute and --allow-form-write for the reviewed form.');
-     const plan=readPlan(account,values.plan,values.hash);if(plan.change)fail('invalid_plan','Use the subtitle command for this amendment.');
+     const plan=readPlan(account,values.plan,values.hash);if(plan.change)fail('invalid_plan','Use the specific amendment command for this preview.');
      release=lockAccount(account);context=await launchOwnedBrowser(account,true);let page=await context.newPage();for(const other of context.pages())if(other!==page)await other.close();
      const api=await import('./editor.mjs');
      await page.goto('https://forms.cloud.microsoft/Pages/DesignPageV2.aspx',{waitUntil:'domcontentloaded',timeout:60000});
@@ -151,5 +154,6 @@ try{
    }
   }
  }
+}
 }catch(error){emit({status:error.code||'failed',detail:String(error.message).replace(/https?:\/\/[^\s]+/g,'[url]').slice(0,600)});process.exitCode=1;}
 finally{await cleanup();process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}

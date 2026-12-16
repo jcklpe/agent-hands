@@ -28,6 +28,16 @@ Verification independently reopens the editor and compares wording, options/orde
 ## Edit an existing description
 `node scripts/description.mjs preview ALIAS --url EXACT_DESIGN_URL --title EXACT_TITLE --append-file TEXT_FILE` reads a populated, closed draft and stores its visible question wording and options with the proposed description. Use `--before-file` and `--replace-file` instead of `--append-file` for an exact replacement. Description edits send plain text with spaces between sentences because Forms may remove pasted line breaks. Apply with `node scripts/description.mjs apply ALIAS --plan ID --hash SHA256 --execute --allow-form-write`. Apply rechecks the account, form identity, title, description, questions, options, and closed response setting before mutation and reads them back after reload. The command edits only the description field. It does not inspect branching or response data. If the save result is uncertain, use `description.mjs verify ALIAS --plan ID --hash SHA256` for readback before making another preview.
 
+## Revise questions on a populated draft
+```sh
+node scripts/forms.mjs revise-preview example --url EXACT_DESIGN_URL --before /private/current.json --spec /private/revised.json
+node scripts/forms.mjs revise-apply example --plan OPERATION_ID --hash PREVIEW_SHA256 --execute --allow-form-write
+node scripts/forms.mjs verify example --plan OPERATION_ID
+```
+Both specifications describe the full closed form, with stable local IDs for the existing questions. Preview reads the signed-in account and exact form, then compares the current questions, response setting and declared branch destinations to the before specification. Review both specifications in the preview before applying. Apply repeats the preflight, journals each mutation and reloads the same form to check the revised specification. If a dispatch fails or the result is uncertain, use verify to check whether the full revision landed, or inspect the form before preparing a fresh plan.
+
+The command supports edits to wording, subtitles, required flags and text length mode, appending choices or questions, and setting supported forward branches. Preserve existing question IDs, order, question types, choice modes and choice values. For a previously declared branch that should return to normal order, give it the next question's ID explicitly. Preserve the meaning of questions with responses and check any linked response workbook or import after renaming questions. Existing response data and linked-workbook behavior are outside the CLI's verification. This path has offline tests but no live authoring acceptance yet.
+
 ## Bounds
 Only closed drafts are supported. No submissions, invitations, distribution, response export, ownership transfer, sharing/access changes or deletion. Respondent eligibility is retained from the existing tenant default, not selected by this tool. Confirm ownership and respondent access before launch. Authentication, localized or changed controls, profile contention and ambiguous state stop execution. Do not attach to normal browser profiles, bypass tenant restrictions, reset journals or inspect tokens.
 

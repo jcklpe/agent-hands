@@ -46,28 +46,35 @@ async function setSwitch(page,name,value){
  if(!['true','false'].includes(current))fail('switch_unverified','The '+name+' switch has no verified state.');
  if((current==='true')!==value)await control.click();
 }
-export async function configureQuestion(page,question){
+export async function configureQuestion(page,question,previous){
  try{
  if(await page.getByRole('menu').count())await page.keyboard.press('Escape');
  const title=page.getByRole('textbox',{name:/^Question title /});
  if(await title.count()===0)await page.locator('[data-automation-id="questionWrapper"]').last().click();
  await title.waitFor();
  if(await title.count()!==1)fail('question_unverified','Select exactly one question editor.');
- const current=await title.innerText();if(current!=='Question'&&current!==question.title)fail('stale_question','The active question contains unexpected wording; no overwrite was sent.');
- await title.click();await title.fill(question.title);
+ const current=await title.innerText();
+ const expected=previous?[previous.title]:['Question',question.title];
+ if(!expected.includes(current))fail('stale_question','The active question contains unexpected wording; no overwrite was sent.');
+ const options=page.getByRole('textbox',{name:'Choice Option Text Please enter a name for this option.',exact:true});
+ if(previous?.options){
+  const currentOptions=await options.allInnerTexts();
+  if(JSON.stringify(currentOptions)!==JSON.stringify(previous.options))fail('stale_options','The active choice options differ from the preview.');
+ }
+ if(current!==question.title){await title.click();await title.fill(question.title);}
  await setSwitch(page,'Required',question.required);
  if(question.type==='text')await setSwitch(page,'Long answer',!!question.longAnswer);
- if(question.description){
+ if(question.description||previous?.description){
   await page.getByRole('button',{name:'More settings for question',exact:true}).click();
   const subtitle=page.getByRole('menuitemcheckbox',{name:'Subtitle',exact:true});
   if(await subtitle.getAttribute('aria-checked')!=='true')await subtitle.click();else await page.keyboard.press('Escape');
   const input=page.getByRole('textbox',{name:/subtitle/i});
   if(await input.count()!==1)fail('subtitle_controls_unverified','Inspect the newly enabled subtitle field before filling it.');
-  await input.click();await input.fill(question.description);
+  if(previous&&(await input.innerText())!==(previous.description??''))fail('stale_subtitle','The active subtitle differs from the preview.');
+  await input.click();await input.fill(question.description??'');
  }
  if(question.type==='choice'){
   await setSwitch(page,'Multiple answers',!!question.multiple);
-  const options=page.getByRole('textbox',{name:'Choice Option Text Please enter a name for this option.',exact:true});
   if(await options.count()>question.options.length)fail('unexpected_options','The active choice question has extra options. No option was deleted.');
   while(await options.count()<question.options.length)await page.getByRole('button',{name:'Add option',exact:true}).click();
   for(let i=0;i<question.options.length;i++){
