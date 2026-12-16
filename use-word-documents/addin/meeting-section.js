@@ -9,8 +9,21 @@ globalThis.AgentHandsMeeting = (() => {
   const marker = 'Career resource hub diagram placeholder';
 
   function validate(spec) {
-    if (!(fields(spec, ['anchor','title','agenda','additional']) ||
-          fields(spec, ['anchor','retire','title','agenda','additional','diagram'])) ||
+    if (spec.dividerOnly && fields(spec,['anchor','title','replace','divider','dividerOnly'])) {
+      if (spec.dividerOnly !== true || spec.divider !== true || !plain(spec.anchor,100) ||
+          !plain(spec.title,100) || spec.anchor === spec.title || !Array.isArray(spec.replace) ||
+          spec.replace.length > 100 || spec.replace[0] !== spec.title ||
+          spec.replace.some(text=>typeof text !== 'string' || text.length > 2000)) fail('invalid_meeting_section');
+      return spec;
+    }
+    const {divider, dividerOnly, replace, ...base} = spec;
+    if ((divider !== undefined && divider !== true) ||
+        (dividerOnly !== undefined && (dividerOnly !== true || !divider || !replace)) ||
+        (replace !== undefined && (spec.retire || !Array.isArray(replace) || replace.length > 35 ||
+          replace[0] !== spec.title || replace.some(text => typeof text !== 'string' || text.length > 2000) ||
+          (!dividerOnly && !same(meaningful(replace).slice(-2), ['Notes','Follow ups'])))) ||
+        !(fields(base, ['anchor','title','agenda','additional']) ||
+          fields(base, ['anchor','retire','title','agenda','additional','diagram'])) ||
         !plain(spec.anchor,100) || !plain(spec.title,100) || spec.anchor === spec.title ||
         (spec.retire !== undefined && (!Array.isArray(spec.retire) || spec.retire.length < 2 || spec.retire.length > 30 ||
         spec.retire[0] !== spec.title || spec.retire.some(text => typeof text !== 'string' || text.length > 2000))) ||
@@ -53,6 +66,11 @@ globalThis.AgentHandsMeeting = (() => {
 
   function locate(spec, texts) {
     const anchor = texts.indexOf(spec.anchor), start = texts.indexOf(spec.title), tail = texts.lastIndexOf(spec.title);
+    if (spec.replace) {
+      if (start < 0 || start !== tail || anchor <= start || texts.lastIndexOf(spec.anchor) !== anchor ||
+          !same(texts.slice(start,anchor),spec.replace)) fail('meeting_anchors_changed');
+      return {anchor,tail:texts.length,start,resuming:false};
+    }
     if (!spec.retire) {
       if (anchor < 0 || texts.lastIndexOf(spec.anchor) !== anchor || start !== -1) fail('meeting_anchors_changed');
       return {anchor,tail:texts.length,start:anchor,resuming:false};
@@ -68,13 +86,26 @@ globalThis.AgentHandsMeeting = (() => {
     return {anchor,tail,start:resuming?start:anchor,resuming};
   }
 
+  async function insertDivider(context, current, anchor) {
+    const index = current.findIndex(p => normalize(p.text) === anchor);
+    if (index < 0) fail('meeting_anchors_changed');
+    const pkg = '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">' +
+      '<pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships></pkg:xmlData></pkg:part>' +
+      '<pkg:part pkg:name="/word/document.xml" pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"><pkg:xmlData><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:color="000000" w:sz="6" w:space="1"/></w:pBdr></w:pPr><w:r><w:t xml:space="preserve">&#160;</w:t></w:r></w:p><w:p/></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>';
+    current[index].getRange('Start').insertOoxml(pkg,'Before');
+    await context.sync();
+  }
+
   async function run(context, job, guard, paragraphs, before) {
     const spec = job.spec.meeting;
     const {anchor,tail,start,resuming} = locate(spec,before);
     const body = context.document.body;
     const tailRange = index => paragraphs.items[index].getRange('Start').expandTo(body.getRange('End'));
-    if (spec.retire) {
-      const comments = tailRange(tail).getComments(), revisions = tailRange(tail).getTrackedChanges();
+    const replaceRange = spec.replace ? paragraphs.items[start].getRange('Start')
+      .expandTo(paragraphs.items[anchor-1].getRange('End')) : null;
+    if (spec.retire || replaceRange) {
+      const reviewed = replaceRange ?? tailRange(tail);
+      const comments = reviewed.getComments(), revisions = reviewed.getTrackedChanges();
       comments.load('items/id'); revisions.load('items/type');
       await context.sync();
       if (comments.items.length || revisions.items.length) fail('meeting_tail_has_review_evidence');
@@ -85,6 +116,15 @@ globalThis.AgentHandsMeeting = (() => {
     if (job.action === 'paragraphs-inspect') return {status:'paragraphs_ready'};
     if (job.action !== 'paragraphs-apply') fail('unsupported_operation');
 
+    if (spec.dividerOnly) {
+      try {
+        await insertDivider(context, paragraphs.items, spec.anchor);
+        context.document.save(); await context.sync();
+        return {status:'paragraphs_save_returned'};
+      } catch (error) {
+        return {status:'uncertain_after_dispatch',code:'insert_divider:'+(error.code || 'office_error')};
+      }
+    }
     const expected = layout(spec);
     let stage = 'insert_paragraphs';
     try {
@@ -112,7 +152,7 @@ globalThis.AgentHandsMeeting = (() => {
       let current = currentParagraphs.map(p=>p.text);
       const isMarker=text=>normalize(text).trim()===marker;
       const markerIndex = current.findIndex(isMarker);
-      const planned=[...before.slice(0,start),...expected.text,...before.slice(anchor)];
+      const planned=[...before.slice(0,spec.replace?anchor:start),...expected.text,...before.slice(anchor)];
       if ((spec.diagram && (markerIndex < 0 || current.findLastIndex(isMarker) !== markerIndex)) ||
           !same(current.filter((_,index)=>index!==markerIndex),planned)) {
         const wanted=meaningful(planned);
@@ -160,6 +200,19 @@ globalThis.AgentHandsMeeting = (() => {
       } else {
         current = (await readCurrent()).map(p=>p.text);
         if (!same(current,planned)) fail('meeting_insertion_unverified');
+      }
+      if (spec.replace) {
+        stage = 'remove_prior_section';
+        replaceRange.delete();
+        await context.sync();
+      }
+      if (spec.divider) {
+        stage = 'insert_divider';
+        await insertDivider(context, await readCurrent(), spec.anchor);
+      }
+      if (spec.replace || spec.divider) {
+        const final = (await readCurrent()).map(p=>p.text);
+        if (!same(final,[...before.slice(0,start),...expected.text,...before.slice(anchor,tail)])) fail('meeting_final_order_unverified');
       }
       context.document.save(); await context.sync();
       return {status:'paragraphs_save_returned'};

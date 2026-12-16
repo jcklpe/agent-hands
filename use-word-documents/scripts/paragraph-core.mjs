@@ -62,7 +62,7 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
           const plainRemoval=n.p.every(node=>node.pPr||node.r?.every(run=>run.rPr||run.t)||Object.keys(node).every(k=>k===':@')) &&
             ['pPrChange','rPrChange','sectPr'].every(kind=>!descendants(n.p,kind).length);
           const directFont=descendants(n.p,'rFonts').length>0;
-          meetingParagraphs.push({position:paragraph,plainRemoval,directFont,style:val(props,'pStyle'),...(includeSpacing?{list,spacing,numberFormat:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
+          meetingParagraphs.push({position:paragraph,plainRemoval,directFont,divider:props.some(node=>node.pBdr?.some(border=>border.bottom)),style:val(props,'pStyle'),...(includeSpacing?{list,spacing,numberFormat:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
         }
       }
       for(const [k,v] of Object.entries(n)){
@@ -182,10 +182,14 @@ export function validatePictureTargets(snapshot,spec,mode) {
     }else if(found.length!==1||found[0].alt!==inlinePicture.beforeAlt||!found[0].digest)fail('stale_picture','The saved inline picture differs from the selected image.');
   }
 }
-export function paragraphMode(snapshot,live,trackChanges=false) {
+export function paragraphMode(snapshot,live,trackChanges=false,meeting=false) {
   for(const mode of ['direct','all']){
     const saved=trackChanges?snapshot.tracked[mode].map(row=>row.current):snapshot[mode];
     if(JSON.stringify(saved)===JSON.stringify(live.map(normalized)))return mode;
+  }
+  if(meeting){
+    const same=globalThis.AgentHandsMeeting.same;
+    for(const mode of ['direct','all'])if(same(snapshot[mode],live))return mode;
   }
   fail('cloud_baseline_mismatch','Word and the downloaded document have different paragraph sequences.');
 }
@@ -318,21 +322,27 @@ export function verifyParagraphs(before,after,spec,mode) {
 function verifyMeeting(before,after,spec,mode) {
   const meeting=globalThis.AgentHandsMeeting;
   const {anchor,tail,start}=meeting.locate(spec,before[mode]);
-  const expected=meeting.layout(spec), actual=after[mode], issues=[];
+  const expected=spec.dividerOnly?null:meeting.layout(spec), actual=after[mode], issues=[];
   const first=actual.indexOf(spec.title), following=actual.indexOf(spec.anchor);
-  if(!meeting.same(actual,[...before[mode].slice(0,start),...expected.text,...before[mode].slice(anchor,tail)]))issues.push('meeting order or paragraph text differs');
+  const desired=spec.dividerOnly?before[mode]:[...before[mode].slice(0,start),...expected.text,...before[mode].slice(anchor,tail)];
+  if(!meeting.same(actual,desired))issues.push('meeting order or paragraph text differs');
   const section=after.meetingParagraphs.filter(row=>row.position[mode]!=null&&row.position[mode]>=first&&row.position[mode]<following);
-  for(const text of [...expected.agenda.map(row=>row.text),...spec.additional]){
+  for(const text of expected?[...expected.agenda.map(row=>row.text),...spec.additional]:[]){
     const matching=section.find(row=>actual[row.position[mode]]===text);
     if(!matching?.bullet)issues.push('native bullet missing for '+text);
   }
+  if(spec.divider && !section.some(row=>row.divider && !actual.slice(row.position[mode]+1,following).some(text=>text.trim())))issues.push('meeting divider missing');
   if(spec.diagram && section.filter(row=>row.images.includes(spec.diagram.alt)).length!==1)issues.push('diagram or alternative text missing');
   const inside=(positions,i,start,end)=>positions[i]?.[mode]!=null&&positions[i][mode]>=start&&positions[i][mode]<end;
-  const installed=after.links.filter((_,i)=>inside(after.linkPositions,i,first,following));
-  if(JSON.stringify(installed)!==JSON.stringify(expected.agenda.flatMap(row=>row.links)))issues.push('meeting links differ');
-  const prior=before.links.filter((_,i)=>!inside(before.linkPositions,i,tail,Infinity));
-  const preserved=after.links.filter((_,i)=>!inside(after.linkPositions,i,first,following));
-  if(JSON.stringify(prior)!==JSON.stringify(preserved))issues.push('other links changed');
+  if(spec.dividerOnly){
+    if(JSON.stringify(before.links)!==JSON.stringify(after.links))issues.push('hyperlinks changed');
+  }else{
+    const installed=after.links.filter((_,i)=>inside(after.linkPositions,i,first,following));
+    if(JSON.stringify(installed)!==JSON.stringify(expected.agenda.flatMap(row=>row.links)))issues.push('meeting links differ');
+    const prior=before.links.filter((_,i)=>!inside(before.linkPositions,i,spec.replace?start:tail,spec.replace?anchor:Infinity));
+    const preserved=after.links.filter((_,i)=>!inside(after.linkPositions,i,first,following));
+    if(JSON.stringify(prior)!==JSON.stringify(preserved))issues.push('other links changed');
+  }
   if(!sameReviewEvidence(before.review,after.review)||JSON.stringify(before.anchors)!==JSON.stringify(after.anchors)||JSON.stringify(before.commentStates)!==JSON.stringify(after.commentStates))issues.push('review evidence changed');
   if(Object.entries(before.media).some(([path,digest])=>after.media[path]!==digest))issues.push('existing media changed');
   return {status:issues.length?'saved_paragraphs_unverified':'saved_paragraphs_verified',issues,commentsPreserved:!issues.includes('review evidence changed'),visualAcceptanceRequired:true,replayAllowed:false};

@@ -33,6 +33,19 @@ test('meeting readback requires newest-first placement, native lists, links, and
   assert.match(verifyParagraphs(before,after,{meeting},'direct').issues.join(' '),/native bullet missing/);
   assert.throws(()=>globalThis.AgentHandsMeeting.locate(meeting,['At a Glance','Friday 12/4','Previous agenda','Friday 11/13']));
 });
+test('meeting divider must save on its own paragraph before the next dated heading',()=>{
+  const agenda=[{parts:['Review the first module']}], additional=['Draft agenda'];
+  const section=['Friday 12/18','Agenda',agenda[0].parts[0],'Additional Information',additional[0],'Notes','','Follow ups',''];
+  const edit=validate({paragraphs:[],links:[],append:[],meeting:{
+    anchor:'Friday 12/11',title:section[0],replace:section,divider:true,dividerOnly:true,
+  }});
+  const before={direct:[...section,'Friday 12/11'],anchors:[],media:{},review:{insertions:[]},commentStates:{},links:[],linkPositions:[]};
+  const direct=[...section,' ','Friday 12/11'];
+  const after={...before,direct,meetingParagraphs:direct.map((_,i)=>({position:{direct:i},bullet:[2,4].includes(i),divider:i===section.length}))};
+  assert.equal(verifyParagraphs(before,after,edit,'direct').status,'saved_paragraphs_verified');
+  after.meetingParagraphs[section.length].divider=false;
+  assert.ok(verifyParagraphs(before,after,edit,'direct').issues.includes('meeting divider missing'));
+});
 test('picture readback binds the replacement bytes and alt text to the selected paragraph',()=>{
   const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=';
   const spec={paragraphs:[{index:0,before:'',inlinePicture:{beforeAlt:'Old chart',alt:'New chart',png,width:440,height:176}}],links:[],append:[]};
