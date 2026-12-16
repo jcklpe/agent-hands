@@ -20,6 +20,7 @@ Then ask which supported local agent clients they use and whether they want the 
 | Canvas | [setup-canvas](../setup-canvas/SKILL.md) | [use-canvas](../use-canvas/SKILL.md), [use-canvas-snapshots](../use-canvas-snapshots/SKILL.md) |
 | Eventbrite | [setup-eventbrite](../setup-eventbrite/SKILL.md) | [use-eventbrite](../use-eventbrite/SKILL.md) |
 | GitHub | [setup-github](../setup-github/SKILL.md) | issues, pull requests, discussions, projects |
+| GitLab | [setup-gitlab](../setup-gitlab/SKILL.md) | [use-gitlab](../use-gitlab/SKILL.md) |
 | Google | [setup-google-services](../setup-google-services/SKILL.md) | Gmail, Calendar, Contacts, Docs, Drive, Groups, Sheets, Slides |
 | Microsoft | [setup-microsoft-services](../setup-microsoft-services/SKILL.md) | Outlook mail, calendar and contacts; Files, Excel, Planner, Forms, Word, PowerPoint |
 | Odoo | [setup-odoo](../setup-odoo/SKILL.md) | [use-odoo-projects](../use-odoo-projects/SKILL.md) |
@@ -32,6 +33,11 @@ Then ask which supported local agent clients they use and whether they want the 
 | Rendering | none | [render-markdown-pdf](../render-markdown-pdf/SKILL.md), [render-calendar-agenda](../render-calendar-agenda/SKILL.md) |
 
 Within a service, select only the requested use skills plus that service's setup skill; never infer every capability from the repository being present. Cloud Word editing defaults to use-word-documents and PowerPoint editing to use-powerpoint-presentations, both with Microsoft Files and Microsoft setup. A combined calendar needs render-calendar-agenda plus the chosen calendar providers. For a client plugin or vendor MCP server, use that client's own setup rather than assuming a similarly named Agent Hands tool.
+
+### Browser MCP for signed-in Chrome
+When a task needs the user's existing signed-in Chrome profile and the current agent session exposes Browser MCP, prefer its `browser` tool for that browser interaction. Check the active session's tools for `mcp__browsermcp__browser` or the equivalent tool name shown by the client. Registration is client- or provider-specific. See the [Browser MCP setup instructions](https://browsermcp.io/install) when the user asks to configure it.
+
+If the extension requests access, have the user approve the connection in Chrome. Use a task tab by default and reuse an existing tab when the user directs you to it. A public page title is enough for a first read-only smoke test. When Browser MCP is unavailable, follow the client's supported browser route and the service's owning skill.
 
 ## 2. Inspect the machine
 Identify the operating system, shell, existing tools and existing Agent Hands configuration. Read each selected setup skill before acting, including its account-access reference when configuration or sign-in is involved. Report what is already in place before changing anything.

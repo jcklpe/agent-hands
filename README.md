@@ -58,7 +58,8 @@ The names below group related reads, writes, and comments where implemented. A `
 | GitHub | [use-github-pull-requests](use-github-pull-requests/SKILL.md) | PR code/check/review/thread inspection, preparation, feedback and thread resolution; separately discussed integration with revision guards and project-owned recovery. |
 | GitHub | [use-github-discussions](use-github-discussions/SKILL.md) | Read/export discussions and retrieved comments/replies; read-only. |
 | GitHub | [use-github-projects](use-github-projects/SKILL.md) | Inspect Projects v2, provision selected fields/views and repository links, and add or move issue/PR cards with reviewed previews, readback and recovery. |
-| Slack | [use-slack-messages](use-slack-messages/SKILL.md) | Read/search conversations, resolve people/channels, and send messages, replies, or DMs as the user. |
+| GitLab | [use-gitlab](use-gitlab/SKILL.md) | Inspect issues and merge requests, and file approved issues with readback using `glab`. |
+| Slack | [use-slack-messages](use-slack-messages/SKILL.md) | Read/search conversations, resolve people/channels, send or schedule messages, and invite or remove individual channel members with readback. |
 | Slack | [use-slack-lists](use-slack-lists/SKILL.md) | Read schemas/items, create/update typed fields, read/add item comments, and export selected Lists. |
 | Canvas | [use-canvas](use-canvas/SKILL.md) | Read/export selected courses with coverage, download files/images, list an export's links and outside readings, query private history, read Inbox conversations and reply in one after review, and preview/execute fifteen bounded course-content and learner write commands. Reads/exports, opt-in credential renewal and ordinary page/assignment/module/file cycles passed live checks. Announcement/revert/learner tests and separately approved Test Student reset cleanup passed in an isolated test course, restoring the original active baseline; historical attachment storage is not proven purged. |
 | Trello | [use-trello](use-trello/SKILL.md) | Read boards/lists/labels, create/edit cards and checklists, comment, adjust labels, link cards, and export boards. No card archive/delete operation. |
@@ -92,6 +93,7 @@ Keep each selected use skill alongside its provider's setup skill. Setup owns in
 | Google | [setup-google-services](setup-google-services/SKILL.md) |
 | Microsoft | [setup-microsoft-services](setup-microsoft-services/SKILL.md) |
 | GitHub | [setup-github](setup-github/SKILL.md) |
+| GitLab | [setup-gitlab](setup-gitlab/SKILL.md) |
 | Slack | [setup-slack](setup-slack/SKILL.md) |
 | Canvas | [setup-canvas](setup-canvas/SKILL.md), including the packaged setup/use skill installer |
 | Trello | [setup-trello](setup-trello/SKILL.md) |
@@ -117,7 +119,7 @@ agent-hands/
 ```
 
 ### Runtimes
-Requirements differ by capability. Shell entrypoints use Bash 3.2+ and commonly `curl`, `jq`, and ordinary Unix utilities. GitHub uses `gh`. Odoo and Trello do not require Python or uv.
+Requirements differ by capability. Shell entrypoints use Bash 3.2+ and commonly `curl`, `jq`, and ordinary Unix utilities. GitHub uses `gh` and GitLab uses `glab`. Odoo and Trello do not require Python or uv.
 
 Python capabilities declare Python 3.11+ and use their own `pyproject.toml` and `uv.lock`. Follow the selected skill's commands; there is no root Python project to install. Setup handles missing uv and compatible Python rather than assuming both are installed. Microsoft authorization includes MSAL, with an optional Graph PowerShell route. PDF rendering also needs native dependencies that uv does not install.
 
