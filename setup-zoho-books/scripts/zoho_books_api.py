@@ -1,0 +1,149 @@
+"""OAuth and scoped Zoho Books reads shared by setup and use."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "setup-credentials" / "scripts"))
+from credentials_core import CredentialError, Store
+
+DOMAINS = {
+    "us": ("accounts.zoho.com", "www.zohoapis.com"),
+    "eu": ("accounts.zoho.eu", "www.zohoapis.eu"),
+    "in": ("accounts.zoho.in", "www.zohoapis.in"),
+    "au": ("accounts.zoho.com.au", "www.zohoapis.com.au"),
+    "jp": ("accounts.zoho.jp", "www.zohoapis.jp"),
+    "ca": ("accounts.zohocloud.ca", "www.zohoapis.ca"),
+}
+SCOPE = "ZohoBooks.banking.READ"
+MAX_RESPONSE = 10 * 1024 * 1024
+
+
+class ZohoError(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def request_json(url, *, form=None, token=None):
+    request = Request(url, data=urlencode(form).encode("ascii") if form else None)
+    request.add_header("Accept", "application/json")
+    if token:
+        request.add_header("Authorization", f"Zoho-oauthtoken {token}")
+    try:
+        with build_opener(NoRedirect()).open(request, timeout=25) as response:
+            body = response.read(MAX_RESPONSE + 1)
+    except HTTPError as exc:
+        raise ZohoError(f"Zoho returned HTTP {exc.code}") from None
+    except (URLError, OSError, ValueError):
+        raise ZohoError("Could not reach Zoho over HTTPS") from None
+    if len(body) > MAX_RESPONSE:
+        raise ZohoError("Response exceeded the read limit. Use a smaller page.")
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeError):
+        raise ZohoError("Zoho did not return valid JSON") from None
+    if not isinstance(data, dict):
+        raise ZohoError("Unexpected Zoho response")
+    return data
+
+
+def key_for(alias):
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", alias) or len(alias) > 64:
+        raise argparse.ArgumentTypeError("Use a short lowercase account alias with optional hyphens")
+    return f"ZOHO_BOOKS_{alias.upper().replace('-', '_')}_OAUTH"
+
+
+def numeric_id(value):
+    if not re.fullmatch(r"[0-9]{1,30}", value):
+        raise argparse.ArgumentTypeError("Zoho IDs must be numeric")
+    return value
+
+
+def token_for(profile, *, code=None):
+    form = {"client_id": profile["client_id"], "client_secret": profile["client_secret"]}
+    if code:
+        form.update(grant_type="authorization_code", code=code)
+    else:
+        form.update(grant_type="refresh_token", refresh_token=profile["refresh_token"])
+    accounts_host, api_host = DOMAINS[profile["region"]]
+    data = request_json(f"https://{accounts_host}/oauth/v2/token", form=form)
+    if not data.get("access_token"):
+        raise ZohoError("Zoho refused the OAuth grant. Check the region, client, and grant validity.")
+    if data.get("api_domain", f"https://{api_host}") != f"https://{api_host}":
+        raise ZohoError("Zoho returned an API domain that differs from the selected region")
+    if data.get("scope") and set(re.split(r"[,\s]+", data["scope"].strip())) != {SCOPE}:
+        raise ZohoError("The grant includes a different scope. Use only ZohoBooks.banking.READ.")
+    return data
+
+
+def read_books(profile, token, path, **query):
+    _, api_host = DOMAINS[profile["region"]]
+    query["organization_id"] = profile["organization_id"]
+    data = request_json(f"https://{api_host}/books/v3{path}?{urlencode(query)}", token=token)
+    if data.get("code") != 0:
+        code = data.get("code")
+        suffix = f" (code {code})" if type(code) is int else ""
+        raise ZohoError(f"Zoho Books refused the read{suffix}")
+    return data
+
+
+def load_profile(store, key):
+    result = store.lookup(key)
+    if not result.value:
+        raise ZohoError("No account grant is saved. Run setup-zoho-books first.")
+    try:
+        data = json.loads(result.value)
+        if data["region"] not in DOMAINS:
+            raise ValueError
+        numeric_id(data["organization_id"])
+        if any(not isinstance(data[field], str) or not data[field] for field in
+               ("client_id", "client_secret", "refresh_token")):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, argparse.ArgumentTypeError):
+        raise ZohoError("The saved Zoho Books account is incomplete or invalid") from None
+    return data, result.source
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Authorize a Zoho Books banking reader")
+    parser.add_argument("alias", type=key_for)
+    parser.add_argument("--region", required=True, choices=DOMAINS)
+    parser.add_argument("--organization-id", type=numeric_id, required=True)
+    for field in ("client-id", "client-secret", "grant-code"):
+        parser.add_argument(f"--{field}-file", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        store = Store()
+        if store.lookup(args.alias).value:
+            raise ZohoError("That account alias already has a grant. Use a new alias for setup.")
+        profile = {"region": args.region, "organization_id": args.organization_id,
+                   "client_id": args.client_id_file.read_text().strip(),
+                   "client_secret": args.client_secret_file.read_text().strip()}
+        code = args.grant_code_file.read_text().strip()
+        if not all((profile["client_id"], profile["client_secret"], code)):
+            raise ZohoError("The OAuth client and grant inputs must be nonempty")
+        tokens = token_for(profile, code=code)
+        profile["refresh_token"] = tokens.get("refresh_token")
+        if not profile["refresh_token"]:
+            raise ZohoError("Zoho did not return a refresh token. Create a fresh Self Client grant.")
+        read_books(profile, tokens["access_token"], "/bankaccounts", page=1, per_page=1)
+        notices = store.save(args.alias, json.dumps(profile))
+        _, source = load_profile(store, args.alias)
+        print(json.dumps({"status": "verified", "source": source, "notices": notices}))
+    except (CredentialError, OSError, ZohoError) as exc:
+        message = str(exc) if isinstance(exc, (CredentialError, ZohoError)) else "Could not read an OAuth input file"
+        parser.exit(1, f"Zoho Books setup: {message}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -66,6 +66,7 @@ The names below group related reads, writes, and comments where implemented. A `
 | Workday | [use-workday](use-workday/SKILL.md) | List several weeks, read and preview one exact week, propose a week from an earlier one, save approved unsubmitted blocks and submit approved weeks through Chrome on macOS. Reads and saves are proven live; submission only as a preview. |
 | Credentials | [setup-credentials](setup-credentials/SKILL.md) | Look up service keys from Infisical, with each machine's OS credential store as the backup; hidden key entry outside the agent's view; run a provider with its keys in the environment only. Offline tests and a synthetic macOS Keychain check pass; no provider reads from it yet and no real Infisical account has been used. |
 | Odoo | [use-odoo-projects](use-odoo-projects/SKILL.md) | Read projects/stages/tasks/comments, create/update tasks, and add comments. No delete/archive or generic model interface. |
+| Zoho Books | [use-zoho-books](use-zoho-books/SKILL.md) | Read bank accounts, balances, date-bounded bank transactions and reconciliation history. |
 | Penpot | [use-penpot](use-penpot/SKILL.md) | Inspect and edit a connected file through Penpot's MCP tools and export images for visual checks. MCP writes act immediately. Also export design-token JSON from a local archive using a project-owned manifest, with preview and guarded execution; this offline command needs no credentials. With a personal access token, resolve a project's `design-files.json` page roles, reorder pages, copy boards between pages and replace a board in place through Penpot's backend API, with preview, revision-bound execution and readback; replacements also save a locked version first and can be restored. |
 
 ### Local snapshot processing
@@ -99,6 +100,7 @@ Keep each selected use skill alongside its provider's setup skill. Setup owns in
 | Trello | [setup-trello](setup-trello/SKILL.md) |
 | Workday | [setup-workday](setup-workday/SKILL.md) |
 | Odoo | [setup-odoo](setup-odoo/SKILL.md) |
+| Zoho Books | [setup-zoho-books](setup-zoho-books/SKILL.md) |
 | Penpot | [setup-penpot](setup-penpot/SKILL.md) |
 
 Use skills own normal operations, previews, execution controls and result verification. Automatic token refresh, where supported, remains in shared provider code. An established credential grants API access; it does not authorize a particular action. Existing user approval covering that action remains sufficient.

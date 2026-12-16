@@ -24,6 +24,7 @@ Then ask which supported local agent clients they use and whether they want the 
 | Google | [setup-google-services](../setup-google-services/SKILL.md) | Gmail, Calendar, Contacts, Docs, Drive, Groups, Sheets, Slides |
 | Microsoft | [setup-microsoft-services](../setup-microsoft-services/SKILL.md) | Outlook mail, calendar and contacts; Files, Excel, Planner, Forms, Word, PowerPoint |
 | Odoo | [setup-odoo](../setup-odoo/SKILL.md) | [use-odoo-projects](../use-odoo-projects/SKILL.md) |
+| Zoho Books | [setup-zoho-books](../setup-zoho-books/SKILL.md) | [use-zoho-books](../use-zoho-books/SKILL.md) |
 | Penpot | [setup-penpot](../setup-penpot/SKILL.md) | [use-penpot](../use-penpot/SKILL.md) |
 | Slack | [setup-slack](../setup-slack/SKILL.md) | [use-slack-messages](../use-slack-messages/SKILL.md), [use-slack-lists](../use-slack-lists/SKILL.md) |
 | Trello | [setup-trello](../setup-trello/SKILL.md) | [use-trello](../use-trello/SKILL.md) |
