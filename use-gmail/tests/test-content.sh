@@ -26,6 +26,9 @@ _gmail_get() {
         */messages/m1) cat "$WORK/message.json" ;;
         */attachments/external) cat "$WORK/external.json" ;;
         */profile) printf '{"emailAddress":"%s"}' "${PROFILE_EMAIL:-person@example.com}" ;;
+        */settings/sendAs/alias%40example.org)
+            jq -cn --arg address "${SAVED_FROM:-alias@example.org}" --arg signature "$(cat "$WORK/signature.html")" \
+                '{sendAsEmail:$address,verificationStatus:"accepted",signature:$signature}' ;;
         */drafts/d1)
             [ "${FAIL_READBACK:-0}" = 0 ] || return 1
             jq --arg id "${READBACK_ID:-d1}" --arg message "${READBACK_MESSAGE:-md1}" --arg thread "${READBACK_THREAD:-${CREATED_THREAD:-t1}}" --arg tamper "${TAMPER_READBACK:-}" '{id:$id,message:{id:$message,threadId:$thread,labelIds:(["DRAFT"] + (if $tamper == "sent" then ["SENT"] else [] end)),raw:(if $tamper == "body" then "U3ViamVjdDogV3JvbmdcclxuXHJcbkNoYW5nZWQ" else .message.raw end)}}' "$WORK/draft-request.json" ;;
@@ -124,6 +127,62 @@ unset CREATED_THREAD
 printf '<p><a href="javascript:alert(1)">bad</a></p>\n' > "$WORK/bad.html"
 expect_fail _gmail_create_draft example --to recipient@example.com --subject 'Bad HTML' --body-file "$WORK/body.txt" --body-html-file "$WORK/bad.html"
 grep -F 'https://, http://, or mailto:' "$WORK/err" >/dev/null || fail 'unsafe HTML scheme error missing'
+
+##- The exact Send-As signature retains mixed typography and has a plain-text alternative.
+cat > "$WORK/signature.html" <<'HTML'
+<div dir="ltr" class="gmail_signature" data-smartmail="gmail_signature"><div style="font-size:9.75pt;color:rgb(0,0,255)"><b>______</b></div><div><span style="font-family:Arial,Helvetica,sans-serif"><b>Sam</b> Becker</span> <span style="font-family:&quot;Arial Narrow&quot;,sans-serif;font-size:12.8px">Program</span><br><font face="monospace" size="2">ID 42</font><br><a href="https://example.org" target="_blank"><u>Website</u></a></div></div>
+HTML
+jq -Rs '{account:"alias@example.org",format:"html",content:.}' "$WORK/signature.html" > "$WORK/signature.json"
+CREATED_THREAD=t-signature
+_gmail_create_draft example --to recipient@example.com --from alias@example.org --subject 'Styled signature' --body-file "$WORK/body.txt" --use-saved-signature --execute --allow-draft-write > "$WORK/styled-draft"
+grep -F 'content confirmed by readback' "$WORK/styled-draft" >/dev/null || fail 'styled signature readback missing'
+"$GOOGLE_PYTHON" - "$WORK/draft-request.json" <<'PY'
+import base64, json, sys
+from email import policy
+from email.parser import BytesParser
+
+raw = json.load(open(sys.argv[1]))["message"]["raw"]
+message = BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(raw + "==="))
+html = message.get_body(preferencelist=("html",)).get_content()
+plain = message.get_body(preferencelist=("plain",)).get_content().replace("\r\n", "\n")
+assert "<b>Sam</b> Becker" in html and "color: rgb(0,0,255)" in html
+assert 'font-family: &quot;Arial Narrow&quot;,sans-serif; font-size: 12.8px' in html
+assert '<font face="monospace" size="2">ID 42</font>' in html
+assert '<a href="https://example.org"><u>Website</u></a>' in html
+assert "Sam Becker Program\nID 42\nWebsite" in plain
+PY
+"$GOOGLE_PYTHON" - "$WORK" "$SKILL/scripts" <<'PY'
+import base64, json, sys
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[2])
+from content import snapshot
+
+path = Path(sys.argv[1])
+raw = json.loads((path / "draft-request.json").read_text())["message"]["raw"]
+original = base64.urlsafe_b64decode(raw + "===")
+message = BytesParser(policy=policy.default).parsebytes(original)
+part = message.get_body(preferencelist=("html",))
+part.set_content(part.get_content().replace("Arial Narrow", "Arial"), subtype="html")
+altered = base64.urlsafe_b64encode(message.as_bytes(policy=policy.SMTP)).decode()
+(path / "signature-expected.json").write_text(json.dumps(snapshot(original)))
+(path / "signature-tampered.json").write_text(json.dumps({
+    "id": "d1", "message": {"id": "md1", "threadId": "t-signature", "labelIds": ["DRAFT"], "raw": altered},
+}))
+PY
+expect_fail _gmail_content_helper verify-draft "$WORK/signature-tampered.json" "$WORK/signature-expected.json" d1 md1 t-signature
+grep -F 'differ from the preview' "$WORK/err" >/dev/null || fail 'altered signature font escaped readback'
+_gmail_create_draft example --to recipient@example.com --from alias@example.org --subject 'Local signature' --body-file "$WORK/body.txt" --signature-file "$WORK/signature.json" > "$WORK/local-preview"
+grep -F 'DRY RUN' "$WORK/local-preview" >/dev/null || fail 'local signature preview missing'
+write_count="$(wc -l < "$WORK/writes")"
+expect_fail _gmail_create_draft example --to recipient@example.com --subject 'Different From' --body-file "$WORK/body.txt" --signature-file "$WORK/signature.json" --execute --allow-draft-write
+SAVED_FROM=other@example.org expect_fail _gmail_create_draft example --to recipient@example.com --from alias@example.org --subject 'Wrong saved identity' --body-file "$WORK/body.txt" --use-saved-signature --execute --allow-draft-write
+jq -n '{account:"alias@example.org",format:"html",content:"<span style=\"font-family:url(https://example.org/pixel)\">Signature</span>"}' > "$WORK/bad-signature.json"
+expect_fail _gmail_create_draft example --to recipient@example.com --from alias@example.org --subject 'Unsafe signature' --body-file "$WORK/body.txt" --signature-file "$WORK/bad-signature.json" --execute --allow-draft-write
+[ "$(wc -l < "$WORK/writes")" = "$write_count" ] || fail 'unverified signature reached draft creation'
+unset CREATED_THREAD
 
 ##- A success response and its readback must agree on draft/message/thread identity and content.
 for corruption in id message body sent; do

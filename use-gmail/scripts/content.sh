@@ -60,6 +60,7 @@ _gmail_create_draft() (
     set -o pipefail
     _gmail_work_begin || return 1
     local alias="${1:-}" execute=0 allow=0 reply="" sender profile draft_id thread_id link created_message requested_thread
+    local from_email="" signature="" use_saved_signature=0
     local args=()
     [ -n "$alias" ] || { _google_error 'create-draft requires ALIAS'; return 1; }
     shift
@@ -70,7 +71,11 @@ _gmail_create_draft() (
                 args+=("$1" "$2"); shift 2 ;;
             --from)
                 [ -n "${2:-}" ] || { _google_error 'Missing --from email'; return 1; }
-                args+=(--from-email "$2"); shift 2 ;;
+                from_email="$2"; args+=(--from-email "$2"); shift 2 ;;
+            --signature-file)
+                [ -n "${2:-}" ] || { _google_error 'Missing --signature-file'; return 1; }
+                signature="$2"; args+=(--signature-file "$2"); shift 2 ;;
+            --use-saved-signature) use_saved_signature=1; shift ;;
             --reply-to-message) [ -n "${2:-}" ] || return 1; reply="$2"; shift 2 ;;
             --execute) execute=1; shift ;;
             --allow-draft-write) allow=1; shift ;;
@@ -79,6 +84,12 @@ _gmail_create_draft() (
     done
     _gmail_require_enabled "$alias" || return 1
     sender="$(_google_account_email "$alias")"
+    if [ "$use_saved_signature" -eq 1 ]; then
+        [ -z "$signature" ] || { _google_error 'Choose --use-saved-signature or --signature-file'; return 1; }
+        _gmail_get "$alias" "${_GMAIL_API}/settings/sendAs/$(_gmail_urlencode "${from_email:-$sender}")" \
+            > "$GMAIL_WORK/signature.json" || { _google_error 'Could not read the saved Gmail signature for the selected From address'; return 1; }
+        args+=(--saved-signature-response "$GMAIL_WORK/signature.json")
+    fi
     if [ -n "$reply" ]; then
         _gmail_message_full "$alias" "$reply" > "$GMAIL_WORK/reply.json" || return 1
         args+=(--reply-source "$GMAIL_WORK/reply.json" --reply-message "$reply")

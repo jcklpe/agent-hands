@@ -140,6 +140,135 @@ def sanitize_email_html(raw_html):
     return cleaned
 
 
+FONT_NAME = r"[\w][\w -]{0,79}|-[\w][\w -]{0,78}"
+CSS_LENGTH = r"(?:\d{1,3}(?:\.\d{1,4})?|\.\d{1,4})(?:px|pt|em|rem|%)"
+CSS_COLOR = r"(?:[a-zA-Z]{3,24}|\#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\([0-9.,% ]{3,44}\))"
+SIGNATURE_STYLES = {
+    "color": CSS_COLOR,
+    "background-color": CSS_COLOR,
+    "font-size": CSS_LENGTH + r"|(?:xx-small|x-small|small|medium|large|x-large|xx-large)",
+    "font-weight": r"normal|bold|[1-9]\d{0,2}|1000",
+    "font-style": r"normal|italic|oblique",
+    "letter-spacing": rf"normal|0|-?{CSS_LENGTH}",
+    "line-height": rf"normal|[0-9](?:\.\d{{1,4}})?|{CSS_LENGTH}",
+    "text-decoration": r"none|underline|overline|line-through",
+    "text-decoration-line": r"none|underline|overline|line-through",
+    "text-align": r"left|center|right|start|end",
+}
+for side in ("top", "bottom", "left", "right"):
+    SIGNATURE_STYLES[f"margin-{side}"] = f"0|{CSS_LENGTH}"
+    SIGNATURE_STYLES[f"padding-{side}"] = f"0|{CSS_LENGTH}"
+    SIGNATURE_STYLES[f"border-{side}"] = rf"{CSS_LENGTH}\s+solid\s+{CSS_COLOR}"
+
+
+def font_family(value):
+    names = [family.strip() for family in value.split(",")]
+    return len(names) <= 12 and all(
+        re.fullmatch(FONT_NAME, name[1:-1] if len(name) > 1 and name[0] in ("'", '"') and name[-1] == name[0] else name)
+        for name in names
+    )
+
+
+def signature_style(style):
+    declarations = {}
+    for raw in style.split(";"):
+        if not raw.strip():
+            continue
+        key, sep, val = raw.partition(":")
+        key, val = key.strip().lower(), val.strip()
+        pattern = SIGNATURE_STYLES.get(key)
+        valid = font_family(val) if key == "font-family" else pattern and re.fullmatch(pattern, val, re.I)
+        if not sep or not valid or key in declarations:
+            raise ValueError(f"Unsupported or duplicate Gmail signature style: {key}")
+        declarations[key] = val
+    return "; ".join(f"{key}: {val}" for key, val in declarations.items())
+
+
+class _SignatureHtml(HTMLParser):
+    tags = ALLOWED_HTML_TAGS | {"div", "span", "u", "font"}
+    block = {"p", "div", "li", "ol", "ul", "blockquote", "pre"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.html = []
+        self.text = []
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in self.tags or len(dict(attrs)) != len(attrs):
+            raise ValueError("Unsupported tag or duplicate attribute in Gmail signature")
+        kept = []
+        for key, value in attrs:
+            value = value or ""
+            if key == "style":
+                value = signature_style(value)
+            elif key == "href" and tag == "a" and re.match(r"^(?:https?://|mailto:)", value, re.I) and not re.search(r"[\x00-\x1f\x7f]", value):
+                pass
+            elif key == "dir" and value in ("ltr", "rtl", "auto"):
+                pass
+            elif tag == "font" and (
+                (key == "face" and font_family(value)) or
+                (key == "size" and re.fullmatch(r"[1-7]", value)) or
+                (key == "color" and re.fullmatch(CSS_COLOR, value))
+            ):
+                pass
+            elif key in ("class", "data-smartmail") and value == "gmail_signature":
+                continue
+            elif key == "target" and tag == "a" and value == "_blank":
+                continue
+            else:
+                raise ValueError(f"Unsupported Gmail signature attribute: {key}")
+            kept.append(f' {key}="{html_escape(value, quote=True)}"')
+        self.html.append(f"<{tag}{''.join(kept)}>")
+        if tag == "br" or tag in self.block:
+            self.text.append("\n")
+        if tag != "br":
+            self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack.pop() != tag:
+            raise ValueError("Gmail signature tags must be balanced")
+        self.html.append(f"</{tag}>")
+        if tag in self.block:
+            self.text.append("\n")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != "br":
+            self.handle_endtag(tag)
+
+    def handle_data(self, data):
+        self.html.append(html_escape(data, quote=False))
+        self.text.append(data)
+
+    def handle_decl(self, data):
+        raise ValueError("Use an HTML signature fragment without document declarations")
+
+
+def signature_parts(args, sender):
+    if args.saved_signature_response:
+        source = load(args.saved_signature_response)
+        if source.get("verificationStatus", "accepted") != "accepted":
+            raise ValueError("The Gmail Send-As address is not verified")
+        account, raw = source.get("sendAsEmail"), source.get("signature")
+    else:
+        source = load(args.signature_file)
+        if set(source) != {"account", "format", "content"} or source["format"] != "html":
+            raise ValueError("Use a private signature JSON file with account, format html, and content")
+        account, raw = source["account"], source["content"]
+    if not isinstance(account, str) or account.casefold() != sender.casefold():
+        raise ValueError("Gmail signature account differs from the exact From address")
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 10000 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", raw):
+        raise ValueError("The selected Gmail signature is empty or exceeds the supported fragment limits")
+    fragment = _SignatureHtml()
+    fragment.feed(raw)
+    fragment.close()
+    plain = "\n".join(line.strip() for line in "".join(fragment.text).splitlines() if line.strip())
+    if fragment.stack or not plain:
+        raise ValueError("Use a balanced Gmail signature with visible text")
+    return plain, "".join(fragment.html)
+
+
 def snapshot(raw):
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     headers = {name: str(msg.get(name, "")) for name in ["From", "To", "Cc", "Bcc", "Subject", "In-Reply-To", "References"]}
@@ -190,10 +319,20 @@ def draft(args):
         raise ValueError("A --subject is required for a new draft")
     msg["Subject"] = header(subject)
     body = Path(args.body_file).read_text(encoding="utf-8")
-    msg.set_content(body)
     html_body = None
     if args.body_html_file:
         html_body = sanitize_email_html(Path(args.body_html_file).read_text(encoding="utf-8"))
+    if args.signature_file or args.saved_signature_response:
+        plain, styled = signature_parts(args, from_header[0])
+        if body.rstrip().endswith(plain):
+            raise ValueError("The draft body already ends with the supplied signature")
+        if html_body is None:
+            html_body = "".join("<p>" + "<br>".join(html_escape(line) for line in paragraph.splitlines()) + "</p>"
+                                for paragraph in body.split("\n\n") if paragraph.strip())
+        body = f"{body.rstrip()}\n\n{plain}\n"
+        html_body += f"<div><br>{styled}</div>"
+    msg.set_content(body)
+    if html_body is not None:
         msg.add_alternative(html_body, subtype="html")
     for filename in args.attach:
         path = Path(filename)
@@ -226,6 +365,9 @@ def main():
         p.add_argument("--" + name, required=True)
     p.add_argument("--from-email")
     p.add_argument("--body-html-file")
+    signature_source = p.add_mutually_exclusive_group()
+    signature_source.add_argument("--signature-file")
+    signature_source.add_argument("--saved-signature-response")
     for name in ["to", "cc", "bcc", "attach"]:
         p.add_argument("--" + name, action="append", default=[])
     p.add_argument("--subject")
