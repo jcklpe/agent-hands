@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "setup-credentials" / "scripts"))
-from credentials_core import CredentialError, Store
+from credentials_core import CredentialError, Store, check_name
 
 DOMAINS = {
     "us": ("accounts.zoho.com", "www.zohoapis.com"),
@@ -23,6 +23,7 @@ DOMAINS = {
 }
 SCOPE = "ZohoBooks.banking.READ"
 MAX_RESPONSE = 10 * 1024 * 1024
+CLIENT_FIELDS = ("client_id", "client_secret")
 
 
 class ZohoError(Exception):
@@ -97,6 +98,29 @@ def read_books(profile, token, path, **query):
     return data
 
 
+def resolve_client(store, profile):
+    resolved = profile.copy()
+    for field in CLIENT_FIELDS:
+        name = profile.get(f"{field}_key")
+        if name:
+            result = store.lookup(name)
+            if not result.value:
+                raise ZohoError(f"{name} is missing from the shared credential store")
+            resolved[field] = result.value
+        if not isinstance(resolved.get(field), str) or not resolved[field]:
+            raise ZohoError("The saved Zoho Books account is missing an OAuth client value")
+    return resolved
+
+
+def credential_name(value):
+    if not isinstance(value, str):
+        raise argparse.ArgumentTypeError("Expected the name of a stored credential")
+    try:
+        return check_name(value)
+    except CredentialError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def load_profile(store, key):
     result = store.lookup(key)
     if not result.value:
@@ -106,12 +130,14 @@ def load_profile(store, key):
         if data["region"] not in DOMAINS:
             raise ValueError
         numeric_id(data["organization_id"])
-        if any(not isinstance(data[field], str) or not data[field] for field in
-               ("client_id", "client_secret", "refresh_token")):
+        if not isinstance(data["refresh_token"], str) or not data["refresh_token"]:
             raise ValueError
+        for field in CLIENT_FIELDS:
+            if f"{field}_key" in data:
+                credential_name(data[f"{field}_key"])
     except (ValueError, KeyError, TypeError, argparse.ArgumentTypeError):
         raise ZohoError("The saved Zoho Books account is incomplete or invalid") from None
-    return data, result.source
+    return resolve_client(store, data), result.source
 
 
 def main():
@@ -119,20 +145,27 @@ def main():
     parser.add_argument("alias", type=key_for)
     parser.add_argument("--region", required=True, choices=DOMAINS)
     parser.add_argument("--organization-id", type=numeric_id, required=True)
-    for field in ("client-id", "client-secret", "grant-code"):
-        parser.add_argument(f"--{field}-file", type=Path, required=True)
+    for field in ("client-id", "client-secret"):
+        source = parser.add_mutually_exclusive_group(required=True)
+        source.add_argument(f"--{field}-file", type=Path)
+        source.add_argument(f"--{field}-key", type=credential_name)
+    parser.add_argument("--grant-code-file", type=Path, required=True)
     args = parser.parse_args()
     try:
         store = Store()
         if store.lookup(args.alias).value:
             raise ZohoError("That account alias already has a grant. Use a new alias for setup.")
-        profile = {"region": args.region, "organization_id": args.organization_id,
-                   "client_id": args.client_id_file.read_text().strip(),
-                   "client_secret": args.client_secret_file.read_text().strip()}
+        profile = {"region": args.region, "organization_id": args.organization_id}
+        for field in CLIENT_FIELDS:
+            name = getattr(args, f"{field}_key")
+            if name:
+                profile[f"{field}_key"] = name
+            else:
+                profile[field] = getattr(args, f"{field}_file").read_text().strip()
         code = args.grant_code_file.read_text().strip()
-        if not all((profile["client_id"], profile["client_secret"], code)):
-            raise ZohoError("The OAuth client and grant inputs must be nonempty")
-        tokens = token_for(profile, code=code)
+        if not code:
+            raise ZohoError("The OAuth grant code is empty")
+        tokens = token_for(resolve_client(store, profile), code=code)
         profile["refresh_token"] = tokens.get("refresh_token")
         if not profile["refresh_token"]:
             raise ZohoError("Zoho did not return a refresh token. Create a fresh Self Client grant.")
