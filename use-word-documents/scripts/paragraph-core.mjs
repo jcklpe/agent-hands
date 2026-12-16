@@ -36,7 +36,13 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
       attr(x,'abstractNumId'),new Map(x.abstractNum.filter(y=>y.lvl).map(y=>[attr(y,'ilvl'),attr(y.lvl.find(z=>z.numFmt),'val')]))
     ]));
     for(const number of definitions.filter(x=>x.num)){
-      numberFormats.set(attr(number,'numId'),abstract.get(attr(number.num.find(x=>x.abstractNumId),'val')));
+      const formats=new Map(abstract.get(attr(number.num.find(x=>x.abstractNumId),'val')));
+      for(const override of number.num.filter(x=>x.lvlOverride)){
+        const level=override.lvlOverride.find(x=>x.lvl);
+        const format=attr(level?.lvl.find(x=>x.numFmt),'val');
+        if(format)formats.set(attr(override,'ilvl'),format);
+      }
+      numberFormats.set(attr(number,'numId'),formats);
     }
   }
   function walk(nodes,top=false,owner=null){
@@ -56,7 +62,7 @@ export function paragraphSnapshot(bytes, includeLinkPositions=false, includeMeet
           const plainRemoval=n.p.every(node=>node.pPr||node.r?.every(run=>run.rPr||run.t)||Object.keys(node).every(k=>k===':@')) &&
             ['pPrChange','rPrChange','sectPr'].every(kind=>!descendants(n.p,kind).length);
           const directFont=descendants(n.p,'rFonts').length>0;
-          meetingParagraphs.push({position:paragraph,plainRemoval,directFont,style:val(props,'pStyle'),...(includeSpacing?{list,spacing}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
+          meetingParagraphs.push({position:paragraph,plainRemoval,directFont,style:val(props,'pStyle'),...(includeSpacing?{list,spacing,numberFormat:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')}:{}),bullet:numberFormats.get(val(num,'numId'))?.get(val(num,'ilvl')??'0')==='bullet',images:[]});
         }
       }
       for(const [k,v] of Object.entries(n)){
@@ -171,7 +177,9 @@ function trackedIssues(before,after,spec,mode){
 export function validatePictureTargets(snapshot,spec,mode) {
   for(const {index,inlinePicture} of spec.paragraphs.filter(edit=>edit.inlinePicture)){
     const found=snapshot.pictures.filter(picture=>picture.position[mode]===index);
-    if(found.length!==1||found[0].alt!==inlinePicture.beforeAlt||!found[0].digest)fail('stale_picture','The saved inline picture differs from the selected image.');
+    if(inlinePicture.insertBefore){
+      if(found.length||snapshot.pictures.some(picture=>picture.alt===inlinePicture.alt))fail('stale_picture','The anchor or diagram already contains a picture.');
+    }else if(found.length!==1||found[0].alt!==inlinePicture.beforeAlt||!found[0].digest)fail('stale_picture','The saved inline picture differs from the selected image.');
   }
 }
 export function paragraphMode(snapshot,live,trackChanges=false) {
@@ -211,6 +219,8 @@ export function verifyParagraphs(before,after,spec,mode) {
   const listRows=spec.bulletLists&&expectedListRows(expected,spec);
   if(listRows)expected=listRows.map(row=>row.text);
   if(spec.replaceBody)expected=spec.replaceBody.map(x=>normalized(x.text));
+  const pictureInsertion=spec.paragraphs.find(x=>x.inlinePicture?.insertBefore);
+  if(pictureInsertion)expected.splice(pictureInsertion.index,0,'');
   const expectedReview=structuredClone(before.review);expectedReview.insertions=expectedReview.insertions.filter(x=>!(spec.acceptInsertions||[]).some(t=>t.id===x['@_id']));
   const issues=spec.trackChanges!==undefined?trackedIssues(before,after,spec,mode):[];
   let observed=spec.trackChanges!==undefined?after.tracked[mode].map(row=>row.current):after[mode];
@@ -219,6 +229,17 @@ export function verifyParagraphs(before,after,spec,mode) {
      observed.length===expected.length+1&&observed.at(-1)==='')observed=observed.slice(0,-1);
   if(spec.replaceBody){expected=expected.filter(x=>x.trim());observed=observed.filter(x=>x.trim());}
   if(JSON.stringify(expected)!==JSON.stringify(observed))issues.push('paragraph text differs');
+  if(spec.replaceBody?.some(row=>row.listLevel!==undefined)){
+    const saved=after.meetingParagraphs?.filter(p=>p.position[mode]!==null&&after[mode][p.position[mode]]?.trim())??[];
+    const rows=spec.replaceBody.filter(row=>row.text.trim());
+    const level=p=>Number(p?.list?.find(entry=>entry.ilvl)?.[':@']?.['@_val']??0);
+    const matches=rows.length===saved.length&&rows.every((row,i)=>{
+      const p=saved[i];
+      if(row.listLevel===undefined)return !p.list;
+      return level(p)===row.listLevel && p.numberFormat===(row.listLevel===0?'decimal':'bullet');
+    });
+    if(!matches)issues.push('numbered steps or nested bullets differ');
+  }
   if(listRows)listRows.forEach((row,index)=>{
     const saved=after.meetingParagraphs.find(p=>p.position[mode]===index);
     if(!row.inserted){
@@ -266,7 +287,11 @@ export function verifyParagraphs(before,after,spec,mode) {
   if(pictureEdits.length){
     const targeted=picture=>pictureEdits.some(edit=>edit.index===picture.position[mode]);
     const untargeted=snapshot=>snapshot.pictures.filter(picture=>!targeted(picture)).map(({path,...picture})=>picture);
-    if(JSON.stringify(untargeted(before))!==JSON.stringify(untargeted(after)))issues.push('another inline picture changed');
+    const prior=pictureInsertion ? before.pictures.map(({path,...picture})=>({
+      ...picture,position:Object.fromEntries(Object.entries(picture.position).map(([key,value])=>[key,
+        value!==null&&value>=(key===mode?pictureInsertion.index:before.meetingParagraphs.find(p=>p.position[mode]===pictureInsertion.index)?.position[key])?value+1:value]))
+    })) : untargeted(before);
+    if(JSON.stringify(prior)!==JSON.stringify(untargeted(after)))issues.push('another inline picture changed');
     for(const {index,inlinePicture} of pictureEdits){
       const images=after.pictures.filter(picture=>picture.position[mode]===index);
       const digest=createHash('sha256').update(Buffer.from(inlinePicture.png,'base64')).digest('hex');
@@ -301,7 +326,7 @@ function verifyMeeting(before,after,spec,mode) {
     const matching=section.find(row=>actual[row.position[mode]]===text);
     if(!matching?.bullet)issues.push('native bullet missing for '+text);
   }
-  if(section.filter(row=>row.images.includes(spec.diagram.alt)).length!==1)issues.push('diagram or alternative text missing');
+  if(spec.diagram && section.filter(row=>row.images.includes(spec.diagram.alt)).length!==1)issues.push('diagram or alternative text missing');
   const inside=(positions,i,start,end)=>positions[i]?.[mode]!=null&&positions[i][mode]>=start&&positions[i][mode]<end;
   const installed=after.links.filter((_,i)=>inside(after.linkPositions,i,first,following));
   if(JSON.stringify(installed)!==JSON.stringify(expected.agenda.flatMap(row=>row.links)))issues.push('meeting links differ');

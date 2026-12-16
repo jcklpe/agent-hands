@@ -1,4 +1,4 @@
-// Rebuild one exact trailing meeting block immediately before an existing meeting.
+// Insert a meeting before an exact anchor, or relocate an exact trailing meeting block.
 globalThis.AgentHandsMeeting = (() => {
   const normalize = text => text.replace(/[\r\f\u0001\u0005\ufffc]/g, '').replace(/\v/g, '\n').replace(/\u00a0/g, ' ');
   const meaningful = texts => texts.map(normalize).filter(text => text.trim());
@@ -9,15 +9,16 @@ globalThis.AgentHandsMeeting = (() => {
   const marker = 'Career resource hub diagram placeholder';
 
   function validate(spec) {
-    if (!fields(spec, ['anchor','retire','title','agenda','additional','diagram']) ||
+    if (!(fields(spec, ['anchor','title','agenda','additional']) ||
+          fields(spec, ['anchor','retire','title','agenda','additional','diagram'])) ||
         !plain(spec.anchor,100) || !plain(spec.title,100) || spec.anchor === spec.title ||
-        !Array.isArray(spec.retire) || spec.retire.length < 2 || spec.retire.length > 30 ||
-        spec.retire[0] !== spec.title || spec.retire.some(text => typeof text !== 'string' || text.length > 2000) ||
+        (spec.retire !== undefined && (!Array.isArray(spec.retire) || spec.retire.length < 2 || spec.retire.length > 30 ||
+        spec.retire[0] !== spec.title || spec.retire.some(text => typeof text !== 'string' || text.length > 2000))) ||
         !Array.isArray(spec.agenda) || spec.agenda.length < 1 || spec.agenda.length > 12 ||
         !Array.isArray(spec.additional) || spec.additional.length < 1 || spec.additional.length > 12 ||
-        !spec.additional.every(text => plain(text,500)) || !fields(spec.diagram,['png','alt']) ||
+        !spec.additional.every(text => plain(text,500)) || (spec.retire !== undefined && (!fields(spec.diagram,['png','alt']) ||
         !plain(spec.diagram.alt,350) || typeof spec.diagram.png !== 'string' || spec.diagram.png.length > 160000 ||
-        !/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(spec.diagram.png)) fail('invalid_meeting_section');
+        !/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(spec.diagram.png)))) fail('invalid_meeting_section');
     for (const row of spec.agenda) {
       if (!fields(row,['parts']) || !Array.isArray(row.parts) || row.parts.length < 1 || row.parts.length > 10) fail('invalid_agenda_row');
       for (const part of row.parts) {
@@ -41,7 +42,7 @@ globalThis.AgentHandsMeeting = (() => {
       ...agenda.map(row=>({...row,style:'Normal',list:'agenda'})),
       {text:'Additional Information',style:'Heading2'},
       ...spec.additional.map(text=>({text,style:'Normal',list:'additional'})),
-      {text:marker,style:'Normal'},
+      ...(spec.diagram ? [{text:marker,style:'Normal'}] : []),
       {text:'Notes',style:'Heading2'},
       {text:'',style:'Normal'},
       {text:'Follow ups',style:'Heading2'},
@@ -52,6 +53,10 @@ globalThis.AgentHandsMeeting = (() => {
 
   function locate(spec, texts) {
     const anchor = texts.indexOf(spec.anchor), start = texts.indexOf(spec.title), tail = texts.lastIndexOf(spec.title);
+    if (!spec.retire) {
+      if (anchor < 0 || texts.lastIndexOf(spec.anchor) !== anchor || start !== -1) fail('meeting_anchors_changed');
+      return {anchor,tail:texts.length,start:anchor,resuming:false};
+    }
     if (anchor < 0 || tail <= anchor || texts.lastIndexOf(spec.anchor) !== anchor ||
         !same(texts.slice(tail),spec.retire)) fail('meeting_anchors_changed');
     const resuming = start !== tail;
@@ -68,10 +73,12 @@ globalThis.AgentHandsMeeting = (() => {
     const {anchor,tail,start,resuming} = locate(spec,before);
     const body = context.document.body;
     const tailRange = index => paragraphs.items[index].getRange('Start').expandTo(body.getRange('End'));
-    const comments = tailRange(tail).getComments(), revisions = tailRange(tail).getTrackedChanges();
-    comments.load('items/id'); revisions.load('items/type');
-    await context.sync();
-    if (comments.items.length || revisions.items.length) fail('meeting_tail_has_review_evidence');
+    if (spec.retire) {
+      const comments = tailRange(tail).getComments(), revisions = tailRange(tail).getTrackedChanges();
+      comments.load('items/id'); revisions.load('items/type');
+      await context.sync();
+      if (comments.items.length || revisions.items.length) fail('meeting_tail_has_review_evidence');
+    }
     await guard();
     paragraphs.load('items/text'); await context.sync();
     if (!same(paragraphs.items.map(p=>p.text),before)) fail('stale_preview');
@@ -106,7 +113,7 @@ globalThis.AgentHandsMeeting = (() => {
       const isMarker=text=>normalize(text).trim()===marker;
       const markerIndex = current.findIndex(isMarker);
       const planned=[...before.slice(0,start),...expected.text,...before.slice(anchor)];
-      if (markerIndex < 0 || current.findLastIndex(isMarker) !== markerIndex ||
+      if ((spec.diagram && (markerIndex < 0 || current.findLastIndex(isMarker) !== markerIndex)) ||
           !same(current.filter((_,index)=>index!==markerIndex),planned)) {
         const wanted=meaningful(planned);
         const observed=meaningful(current.filter((_,index)=>index!==markerIndex));
@@ -134,21 +141,26 @@ globalThis.AgentHandsMeeting = (() => {
         if(matches.items.length!==1||matches.items[0].text!==text)fail('meeting_link_target_unverified');
         matches.items[0].hyperlink=address;
       }
-      stage = 'insert_diagram';
-      const picture = currentParagraphs[markerIndex].getRange('Content').insertInlinePictureFromBase64(spec.diagram.png,'Replace');
-      picture.width = 440;
-      picture.height = 185.5;
-      picture.altTextTitle = 'Career Resource Hub structure';
-      picture.altTextDescription = spec.diagram.alt;
-      await context.sync();
-      currentParagraphs = await readCurrent();
-      current = currentParagraphs.map(p=>p.text);
-      const trailing = current.lastIndexOf(spec.title);
-      if (!same(current,planned) ||
-          !same(current.slice(trailing),spec.retire)) fail('meeting_replacement_unverified');
-      stage = 'remove_trailing_copy';
-      currentParagraphs[trailing].getRange('Start').expandTo(body.getRange('End')).delete();
-      await context.sync();
+      if (spec.diagram) {
+        stage = 'insert_diagram';
+        const picture = currentParagraphs[markerIndex].getRange('Content').insertInlinePictureFromBase64(spec.diagram.png,'Replace');
+        picture.width = 440;
+        picture.height = 185.5;
+        picture.altTextTitle = 'Career Resource Hub structure';
+        picture.altTextDescription = spec.diagram.alt;
+        await context.sync();
+        currentParagraphs = await readCurrent();
+        current = currentParagraphs.map(p=>p.text);
+        const trailing = current.lastIndexOf(spec.title);
+        if (!same(current,planned) ||
+            !same(current.slice(trailing),spec.retire)) fail('meeting_replacement_unverified');
+        stage = 'remove_trailing_copy';
+        currentParagraphs[trailing].getRange('Start').expandTo(body.getRange('End')).delete();
+        await context.sync();
+      } else {
+        current = (await readCurrent()).map(p=>p.text);
+        if (!same(current,planned)) fail('meeting_insertion_unverified');
+      }
       context.document.save(); await context.sync();
       return {status:'paragraphs_save_returned'};
     } catch (error) {

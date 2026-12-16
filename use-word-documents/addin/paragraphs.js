@@ -1,6 +1,40 @@
 // Shared by the bounded CLI and add-in. No document-provided code is executed.
 globalThis.AgentHandsParagraphs = (() => {
   const fail = code => { throw Object.assign(new Error(code), {code}); };
+  function bodyPackage(rows) {
+    const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const esc=text=>text.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    let listId=0, inList=false;
+    const body=rows.map(row=>{
+      const f=row.format;
+      const listed=row.listLevel!==undefined;
+      if(listed&&!inList)listId++;
+      inList=listed;
+      const numbering=listed?`<w:numPr><w:ilvl w:val="${row.listLevel}"/><w:numId w:val="${listId}"/></w:numPr>`:'';
+      const spacing=f.spaceBefore!==undefined||f.spaceAfter!==undefined
+        ?`<w:spacing${f.spaceBefore===undefined?'':` w:before="${Math.round(f.spaceBefore*20)}"`}${f.spaceAfter===undefined?'':` w:after="${Math.round(f.spaceAfter*20)}"`}/>`:'';
+      const runs=(row.runs??[{text:row.text}]).map(run=>{
+        const properties=(run.bold??f.bold?'<w:b/>':'')+(run.italic?'<w:i/>':'')+
+          (f.size===undefined?'':`<w:sz w:val="${Math.round(f.size*2)}"/>`);
+        return `<w:r>${properties?`<w:rPr>${properties}</w:rPr>`:''}<w:t xml:space="preserve">${esc(run.text)}</w:t></w:r>`;
+      }).join('');
+      return `<w:p><w:pPr><w:pStyle w:val="${f.style}"/>${f.keepWithNext?'<w:keepNext/>':''}${f.pageBreakBefore?'<w:pageBreakBefore/>':''}${numbering}${spacing}</w:pPr>${runs}</w:p>`;
+    }).join('');
+    const level=(i,format,label,left)=>`<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${label}"/><w:lvlJc w:val="left"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="${left}"/></w:tabs><w:ind w:left="${left}" w:hanging="270"/></w:pPr></w:lvl>`;
+    const nums=Array.from({length:listId},(_,i)=>`<w:num w:numId="${i+1}"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join('');
+    const part=(name,type,xml)=>`<pkg:part pkg:name="${name}" pkg:contentType="${type}"><pkg:xmlData>${xml}</pkg:xmlData></pkg:part>`;
+    const relationships=(type,target)=>`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/${type}" Target="${target}"/></Relationships>`;
+    const relType='application/vnd.openxmlformats-package.relationships+xml';
+    const wordType='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+    return '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">'+
+      part('/_rels/.rels',relType,relationships('officeDocument','word/document.xml'))+
+      part('/word/document.xml',wordType+'document.main+xml',`<w:document xmlns:w="${w}"><w:body>${body}</w:body></w:document>`)+
+      part('/word/_rels/document.xml.rels',relType,relationships('numbering','numbering.xml'))+
+      part('/word/numbering.xml',wordType+'numbering+xml',`<w:numbering xmlns:w="${w}"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="multilevel"/>${level(0,'decimal','%1.',480)}${level(1,'bullet','•',960)}</w:abstractNum>${nums}</w:numbering>`)+
+      '</pkg:package>';
+  }
+
   function validate(spec) {
     if (!spec || Object.keys(spec).some(k=>!['paragraphs','links','append','resolveComments','replyComment','acceptInsertions','replaceBody','meeting','trackChanges','bulletLists','remove'].includes(k)) || !Array.isArray(spec.paragraphs) || spec.paragraphs.length>500 || !Array.isArray(spec.links) || spec.links.length>100 || !Array.isArray(spec.append) || spec.append.length>80) fail('invalid_paragraph_spec');
     if(spec.replyComment!==undefined){
@@ -11,7 +45,7 @@ globalThis.AgentHandsParagraphs = (() => {
     }
     if(spec.resolveComments!==undefined && (!Array.isArray(spec.resolveComments)||spec.resolveComments.length>30||new Set(spec.resolveComments.map(c=>c.id)).size!==spec.resolveComments.length||spec.resolveComments.some(c=>!c||Object.keys(c).some(k=>!['id','content','authorName'].includes(k))||['id','content','authorName'].some(k=>typeof c[k]!=='string'||!c[k]||c[k].length>12000))))fail('invalid_comment_resolution');
     if(spec.acceptInsertions!==undefined && (!Array.isArray(spec.acceptInsertions)||!spec.acceptInsertions.length||spec.acceptInsertions.length>20||spec.acceptInsertions.some(x=>!x||Object.keys(x).some(k=>!['id','author','date','text'].includes(k))||['id','author','date','text'].some(k=>typeof x[k]!=='string')||!x.id||!x.author||!Number.isFinite(Date.parse(x.date))||x.text.length>12000)||new Set(spec.acceptInsertions.map(x=>x.id)).size!==spec.acceptInsertions.length))fail('invalid_insertion_acceptance');
-    if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
+    if(spec.replaceBody!==undefined && (!Array.isArray(spec.replaceBody)||!spec.replaceBody.length||spec.replaceBody.length>80||spec.replaceBody.some(x=>!x||Object.keys(x).some(k=>!['text','format','listLevel','runs'].includes(k))||typeof x.text!=='string'||!x.text||x.text.length>12000||/[\x00-\x1f]/.test(x.text))))fail('invalid_body_replacement');
     if((spec.acceptInsertions||spec.replaceBody)&&(spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments?.length||(spec.acceptInsertions&&spec.replaceBody)))fail('mixed_structural_edit');
     if(spec.meeting!==undefined) {
       if(spec.paragraphs.length||spec.links.length||spec.append.length||spec.resolveComments||spec.acceptInsertions||spec.replaceBody)fail('mixed_structural_edit');
@@ -41,7 +75,16 @@ globalThis.AgentHandsParagraphs = (() => {
       for(const k of ['size','spaceBefore','spaceAfter']) if(x[k]!==undefined&&(!Number.isFinite(x[k])||x[k]<0||x[k]>36))fail('invalid_paragraph_style');
       for(const k of ['bold','keepWithNext','pageBreakBefore'])if(x[k]!==undefined&&typeof x[k]!=='boolean')fail('invalid_paragraph_style');
     };
-    for(const x of spec.replaceBody||[])style(x.format);
+    let inSteps=false;
+    for(const x of spec.replaceBody||[]){
+      style(x.format);
+      if(x.runs!==undefined&&(!Array.isArray(x.runs)||x.runs.length>80||
+        x.runs.some(r=>!r||typeof r.text!=='string'||Object.keys(r).some(k=>!['text','bold','italic'].includes(k))||
+          ['bold','italic'].some(k=>r[k]!==undefined&&typeof r[k]!=='boolean'))||
+        x.runs.map(r=>r.text).join('')!==x.text)) fail('invalid_body_runs');
+      if(x.listLevel!==undefined && (![0,1].includes(x.listLevel)||x.format.style!=='Normal'||(x.listLevel===1&&!inSteps)))fail('invalid_nested_list');
+      inSteps=x.listLevel!==undefined;
+    }
     for(const p of spec.paragraphs) {
       if(!p || Object.keys(p).some(k=>!['index','before','after','format','spacing','inlineLink','inlinePicture'].includes(k)) || !Number.isInteger(p.index)||p.index<0||p.index>10000||seen.has(p.index)||typeof p.before!=='string'||(p.after!==undefined&&(typeof p.after!=='string'||p.after.length>12000||/[\x00-\x08\x0b-\x1f]/.test(p.after))))fail('invalid_paragraph_edit');
       seen.add(p.index);if(p.format)style(p.format);
@@ -59,9 +102,10 @@ globalThis.AgentHandsParagraphs = (() => {
       if(p.inlinePicture!==undefined) {
         const item=p.inlinePicture;
         const label=value=>typeof value==='string'&&value.trim()&&value.length<=500&&!/[\x00-\x1f]/.test(value);
-        if(!item||Object.keys(item).some(k=>!['beforeAlt','alt','png','width','height'].includes(k))||
-           p.before.trim()||p.after!==undefined||p.format||p.inlineLink||spec.append.length||
-           !label(item.beforeAlt)||!label(item.alt)||item.beforeAlt===item.alt||
+        if(!item||Object.keys(item).some(k=>!['beforeAlt','alt','png','width','height','insertBefore'].includes(k))||
+           p.after!==undefined||p.format||p.inlineLink||spec.append.length||
+           (item.insertBefore===true ? (!p.before.trim()||item.beforeAlt!==undefined||spec.paragraphs.length!==1||spec.links.length||spec.trackChanges!==undefined) :
+             (item.insertBefore!==undefined||p.before.trim()||!label(item.beforeAlt)||item.beforeAlt===item.alt))||!label(item.alt)||
            typeof item.png!=='string'||item.png.length>160000||!/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(item.png)||
            ![item.width,item.height].every(n=>Number.isFinite(n)&&n>0&&n<=480))fail('invalid_inline_picture');
       }
@@ -111,8 +155,10 @@ globalThis.AgentHandsParagraphs = (() => {
           images.load('items/altTextDescription,items/altTextTitle');
           comments.load('items/id');changes.load('items/type');
           await context.sync();
-          if(images.items.length!==1||images.items[0].altTextDescription!==edit.inlinePicture.beforeAlt||comments.items.length||changes.items.length)fail('stale_picture');
-          pictures.push({image:images.items[0],...edit.inlinePicture});
+          if(comments.items.length||changes.items.length||
+             (edit.inlinePicture.insertBefore ? images.items.length!==0 :
+               (images.items.length!==1||images.items[0].altTextDescription!==edit.inlinePicture.beforeAlt)))fail('stale_picture');
+          pictures.push({image:images.items[0],anchor:p,...edit.inlinePicture});
         }
         if(edit.inlineLink) {
           const matches=findLinkText(p,edit.inlineLink.text), existing=p.getRange('Content').getHyperlinkRanges();
@@ -177,9 +223,7 @@ globalThis.AgentHandsParagraphs = (() => {
       const format=(p,f)=>{if(!f)return;p.styleBuiltIn=f.style;p.font.name='Aptos';p.font.size=f.size??11;p.font.color='#000000';p.font.bold=f.bold??false;p.font.italic=false;for(const k of ['spaceBefore','spaceAfter','keepWithNext','pageBreakBefore'])if(f[k]!==undefined)p[k]=f[k];};
       dispatched=true;
       if(spec.replaceBody){
-        const esc=t=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-        const html=spec.replaceBody.map(x=>{const f=x.format,tag={Title:'h1',Heading1:'h2',Heading2:'h3'}[f.style]||'p';return `<${tag} style="font-family:Aptos;font-size:${f.size??11}pt;color:#000000;font-weight:${f.bold?'bold':'normal'};margin-top:${f.spaceBefore??0}pt;margin-bottom:${f.spaceAfter??6}pt">${esc(x.text)}</${tag}>`;}).join('');
-        context.document.body.insertHtml(html,'Replace');
+        context.document.body.insertOoxml(bodyPackage(spec.replaceBody),'Replace');
       }
       for(const block of spec.bulletLists??[]) {
         const first=paragraphs.items[block.index].insertParagraph(block.items[0],block.position);
@@ -199,9 +243,12 @@ globalThis.AgentHandsParagraphs = (() => {
       for(const x of spec.append)format(context.document.body.insertParagraph(x.text,'End'),x.format);
       if(replyTarget)replyTarget.reply(spec.replyComment.text);
       for(const c of resolved)c.resolved=true;
-      for(const {image,png,alt,width,height} of pictures){
-        const replacement=image.getRange('Whole').insertInlinePictureFromBase64(png,'Replace');
-        replacement.altTextTitle=image.altTextTitle;
+      for(const {image,anchor,insertBefore,png,alt,width,height} of pictures){
+        const paragraph=insertBefore?anchor.insertParagraph('','Before'):null;
+        if(paragraph)paragraph.styleBuiltIn='Normal';
+        const replacement=paragraph ? paragraph.getRange('Content').insertInlinePictureFromBase64(png,'Start') :
+          image.getRange('Whole').insertInlinePictureFromBase64(png,'Replace');
+        if(image)replacement.altTextTitle=image.altTextTitle;
         replacement.altTextDescription=alt;
         replacement.width=width;
         replacement.height=height;
