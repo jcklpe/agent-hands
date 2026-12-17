@@ -12,8 +12,6 @@ from zoho_books_api import CredentialError, Store, ZohoError, key_for, load_prof
 
 
 from zoho_books_writes import WRITE_COMMANDS, register_writes, run_write
-from plaid_reconciliation import reconcile_plaid, register_plaid
-from ufcu_reconciliation import reconcile_ufcu, register_ufcu
 
 
 def main():
@@ -24,6 +22,8 @@ def main():
                         metavar="1..100")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("accounts")
+    account = commands.add_parser("account", help="Read one bank account's details")
+    account.add_argument("account_id", type=numeric_id)
     commands.add_parser("balances")
     commands.add_parser("chart-of-accounts")
     commands.add_parser("journals")
@@ -33,15 +33,16 @@ def main():
     transactions.add_argument("account_id", type=numeric_id)
     transactions.add_argument("--start", type=date.fromisoformat, required=True)
     transactions.add_argument("--end", type=date.fromisoformat, required=True)
-    register_ufcu(commands)
-    register_plaid(commands)
     register_writes(commands)
     args = parser.parse_args()
     if args.page < 1:
         parser.error("--page must be positive")
     params = {"page": args.page, "per_page": args.per_page}
     path = "/bankaccounts"
-    if args.command == "balances":
+    if args.command == "account":
+        path += f"/{args.account_id}"
+        params = {}
+    elif args.command == "balances":
         path += "/balances"
     elif args.command == "chart-of-accounts":
         path = "/chartofaccounts"
@@ -62,11 +63,7 @@ def main():
         if source == "keyring-backup":
             print("Infisical is unavailable. Using the last verified local grant.", file=sys.stderr)
         token = token_for(profile)["access_token"]
-        if args.command == "reconcile-ufcu":
-            result = reconcile_ufcu(args, lambda endpoint, **query: read_books(profile, token, endpoint, **query))
-        elif args.command == "reconcile-plaid":
-            result = reconcile_plaid(args, lambda endpoint, **query: read_books(profile, token, endpoint, **query))
-        elif args.command in WRITE_COMMANDS:
+        if args.command in WRITE_COMMANDS:
             result = run_write(args, profile, token)
         else:
             result = read_books(profile, token, path, **params)

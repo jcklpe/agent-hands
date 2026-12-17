@@ -14,7 +14,7 @@ uv run --locked --script use-ufcu/scripts/ufcu.py example --interactive \
 
 Omit `--interactive` to download headlessly while the profile's session is active. If it reports an expired or missing session, rerun with `--interactive` to sign in and download in the same window.
 
-The command confirms the account and date range from the exported rows. If the export is empty, the portal changes, or the CSV cannot be verified, check the portal and use its manual download as needed. Choose an unused output path in an existing private directory. A successful run prints the output path, date range, and row count. The CSV contains private banking data and is written with owner-only permissions. For comparison and an optional import preview, pass the file to [reconcile-ufcu](../use-zoho-books/SKILL.md#compare-a-ufcu-export).
+The command confirms the account and date range from the exported rows. If the export is empty, the portal changes, or the CSV cannot be verified, check the portal and use its manual download as needed. Choose an unused output path in an existing private directory. A successful run prints the output path, date range, and row count. The CSV contains private banking data and is written with owner-only permissions.
 
 [UFCU transaction export instructions](https://ufcu.org/resources/faqs/digital-banking/detail/how-do-i-download-my-transaction-history) · [UFCU online banking terms](https://ufcu.org/docs/default-source/legal/onlinebankingtermsofuse.pdf)
 

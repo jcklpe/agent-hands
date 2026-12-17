@@ -15,4 +15,4 @@ uv run --project setup-credentials --locked python -B use-plaid/scripts/plaid_re
 
 Set `--plaid-environment`, `--plaid-client-id-key` and `--plaid-secret-key` before the subcommand to override production and the default Infisical lookup names. Use `items` and `accounts` to confirm the exact IDs and mask. The CLI paginates the selected Item and returns only posted activity for the chosen account. Positive amounts increase the account balance. Transaction dates and amounts reflect Plaid's latest available data. Check against the bank statement for a completed reconciliation.
 
-Keep live results private. For a read-only comparison and candidate import payload, use [Zoho Books](../use-zoho-books/SKILL.md#compare-plaid-transactions).
+Keep live results private.

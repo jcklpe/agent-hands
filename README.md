@@ -66,7 +66,7 @@ The names below group related reads, writes, and comments where implemented. A `
 | Workday | [use-workday](use-workday/SKILL.md) | List several weeks, read and preview one exact week, propose a week from an earlier one, save approved unsubmitted blocks and submit approved weeks through Chrome on macOS. Reads and saves are proven live; submission only as a preview. |
 | Credentials | [setup-credentials](setup-credentials/SKILL.md) | Look up service keys from Infisical, with each machine's OS credential store as the backup; hidden key entry outside the agent's view; run a provider with its keys in the environment only. Offline tests and a synthetic macOS Keychain check pass; no provider reads from it yet and no real Infisical account has been used. |
 | Odoo | [use-odoo-projects](use-odoo-projects/SKILL.md) | Read projects/stages/tasks/comments, create/update tasks, and add comments. No delete/archive or generic model interface. |
-| Zoho Books | [use-zoho-books](use-zoho-books/SKILL.md) | Read banking records, compare Plaid or UFCU activity, and preview bookkeeping changes. |
+| Zoho Books | [use-zoho-books](use-zoho-books/SKILL.md) | Read banking and accounting records and preview bookkeeping changes. |
 | Plaid | [use-plaid](use-plaid/SKILL.md) | Read linked accounts and date-bounded posted transactions. |
 | UFCU | [use-ufcu](use-ufcu/SKILL.md) | Download transaction CSVs through UFCU Online Banking with a dedicated Chrome profile. |
 | Fillout | [use-fillout](use-fillout/SKILL.md) | Inspect forms and questions and verify test submission counts. |
