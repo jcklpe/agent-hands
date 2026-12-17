@@ -245,6 +245,15 @@ def render(alias, email_address, query, max_results, body_limit, refreshed, data
 
 
 def main(argv):
+    if len(argv) == 4 and argv[1] == "list-links":
+        _, _, email_address, messages_path = argv
+        with open(messages_path, encoding="utf-8") as handle:
+            messages = json.load(handle)
+        for message in messages:
+            message["link"] = web_link(email_address, message.get("threadId"))
+        json.dump(messages, sys.stdout)
+        print()
+        return 0
     if len(argv) != 8:
         print("Usage: google-gmail-render.py ALIAS EMAIL QUERY MAX_RESULTS BODY_LIMIT REFRESHED MESSAGES_JSON", file=sys.stderr)
         return 1

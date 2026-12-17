@@ -35,6 +35,26 @@ grep -F -- "- Link: https://mail.google.com/mail/u/?authuser=person@example.com#
 grep -F -- "- Unsubscribe: <https://example.com/u/1>, <mailto:unsub@example.com> (one-click supported)" "${WORK}/gmail.md" >/dev/null || fail "Gmail unsubscribe header with one-click flag"
 [ "$(grep -c -- '- Unsubscribe:' "${WORK}/gmail.md")" -eq 1 ] || fail "unsubscribe line only when the header exists"
 
+##- Gmail list links
+(
+    _gmail_require_enabled() { return 0; }
+    _google_account_email() { printf 'person@example.com\n'; }
+    _gmail_get() {
+        case "$2" in
+            */messages) printf '%s\n' '{"messages":[{"id":"m1","threadId":"t1"}]}' ;;
+            */messages/m1)
+                case " $* " in *" format=metadata "*) ;; *) fail "list must only fetch metadata" ;; esac
+                jq '.messages[0] | del(.payload.parts)' "${WORK}/gmail.json" ;;
+            *) fail "unexpected Gmail read" ;;
+        esac
+    }
+    expected="$(sed -n 's/^- Link: //p' "${WORK}/gmail.md" | head -1)"
+    listing="$(_gmail_list example --query 'in:inbox' --links --json)"
+    [ "$(printf '%s' "$listing" | jq -r '.[0].link')" = "$expected" ] || fail "list JSON link matches export"
+    _gmail_list example --query 'in:inbox' --links | grep -Fx "  Link: $expected" >/dev/null || fail "list text link matches export"
+    _gmail_list example --query 'in:inbox' --json | jq -e '.[0] | has("link") | not' >/dev/null || fail "default list JSON has no link"
+)
+
 ##- Gmail rate-limit backoff
 _google_access_token() { printf 'token\n'; }
 sleep() { printf 'slept %s\n' "$1" >> "${WORK}/sleeps.log"; }

@@ -8,7 +8,7 @@ case "${1:---help}" in
     --help|-h|help) cat <<'EOF'
 gmail export ALIAS --output FILE [--query QUERY] [--max-results N]
 gmail labels ALIAS [--json]
-gmail list ALIAS [--label NAME_OR_ID] [--query QUERY] [--limit N] [--json]
+gmail list ALIAS [--label NAME_OR_ID] [--query QUERY] [--limit N] [--links] [--json]
 gmail spam ALIAS [--limit N] [--json]
 gmail attachments ALIAS --message ID [--json]
 gmail download-attachment ALIAS --message ID --part PART_ID --output FILE [--overwrite]

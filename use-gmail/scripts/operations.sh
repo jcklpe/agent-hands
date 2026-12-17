@@ -244,7 +244,7 @@ _gmail_resolve_user_label() {
 _gmail_list() (
     set -o pipefail
     _gmail_work_begin || return 1
-    local alias="${1:-}" label_spec="" query="" limit=25 json_mode=0 labels label list dir id n=0 args=()
+    local alias="${1:-}" label_spec="" query="" limit=25 json_mode=0 links=0 email_address labels label list dir id n=0 args=()
     [ -n "$alias" ] || { _google_error "gmail list requires ALIAS"; return 1; }
     shift || true
     while [ "$#" -gt 0 ]; do
@@ -253,6 +253,7 @@ _gmail_list() (
             --query) [ -n "${2:-}" ] || { _google_error "--query requires a Gmail search"; return 1; }; query="$2"; shift 2 ;;
             --limit) [ -n "${2:-}" ] || { _google_error "--limit requires N"; return 1; }; limit="$2"; shift 2 ;;
             --json) json_mode=1; shift ;;
+            --links) links=1; shift ;;
             *) _google_error "Unknown gmail list option: $1"; return 1 ;;
         esac
     done
@@ -280,16 +281,22 @@ _gmail_list() (
         n=$((n + 1))
     done
     if [ "$n" -eq 0 ]; then printf '[]\n' > "${dir}/all.json"; else jq -s '.' "${dir}"/0*.json > "${dir}/all.json"; fi
+    if [ "$links" -eq 1 ] && [ "$n" -gt 0 ]; then
+        email_address="$(_google_account_email "$alias")" || return 1
+        _gmail_render_helper list-links "$email_address" "${dir}/all.json" > "${dir}/linked.json" || return 1
+        mv "${dir}/linked.json" "${dir}/all.json" || return 1
+    fi
     if [ "$json_mode" -eq 1 ]; then
         cat "${dir}/all.json"
     elif [ "$n" -eq 0 ]; then
         _google_say "No matching Gmail messages."
     else
-        jq -r '.[] |
+        jq -r --argjson links "$links" '.[] |
           ((.payload.headers // []) | map({key: (.name | ascii_downcase), value: .value}) | from_entries) as $h |
           "- " + ($h.date // "") + " | from: " + ($h.from // "") + " | " + ($h.subject // "(no subject)") +
           " | labels: " + ((.labelIds // []) | join(",")) +
-          "\n  message_id: " + .id + " | thread_id: " + .threadId
+          "\n  message_id: " + .id + " | thread_id: " + .threadId +
+          (if $links == 1 and .link then "\n  Link: " + .link else "" end)
         ' "${dir}/all.json"
     fi
 )
