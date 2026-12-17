@@ -41,9 +41,13 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request_json(url, *, form=None, token=None):
-    request = Request(url, data=urlencode(form).encode("ascii") if form else None)
+def request_json(url, *, form=None, token=None, method=None, body=None):
+    data = urlencode(form).encode("ascii") if form else None
+    request = Request(url, data=json.dumps(body, allow_nan=False).encode() if body is not None else data,
+                      method=method)
     request.add_header("Accept", "application/json")
+    if body is not None:
+        request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Zoho-oauthtoken {token}")
     try:
