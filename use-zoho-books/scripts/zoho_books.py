@@ -12,6 +12,7 @@ from zoho_books_api import CredentialError, Store, ZohoError, key_for, load_prof
 
 
 from zoho_books_writes import WRITE_COMMANDS, register_writes, run_write
+from plaid_reconciliation import reconcile_plaid, register_plaid
 from ufcu_reconciliation import reconcile_ufcu, register_ufcu
 
 
@@ -33,6 +34,7 @@ def main():
     transactions.add_argument("--start", type=date.fromisoformat, required=True)
     transactions.add_argument("--end", type=date.fromisoformat, required=True)
     register_ufcu(commands)
+    register_plaid(commands)
     register_writes(commands)
     args = parser.parse_args()
     if args.page < 1:
@@ -62,6 +64,8 @@ def main():
         token = token_for(profile)["access_token"]
         if args.command == "reconcile-ufcu":
             result = reconcile_ufcu(args, lambda endpoint, **query: read_books(profile, token, endpoint, **query))
+        elif args.command == "reconcile-plaid":
+            result = reconcile_plaid(args, lambda endpoint, **query: read_books(profile, token, endpoint, **query))
         elif args.command in WRITE_COMMANDS:
             result = run_write(args, profile, token)
         else:

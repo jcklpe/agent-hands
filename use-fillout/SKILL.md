@@ -4,7 +4,7 @@ description: "Inspect Fillout forms and question metadata, or verify the presenc
 ---
 
 # Use Fillout
-Use the account alias and the existing [shared credentials store](../setup-credentials/SKILL.md). When authorized by the account owner, use Fillout's [Developer settings](https://build.fillout.com/home/settings/developer) to obtain an API key and save it through the credential store's private prompt as `FILLOUT_<ALIAS>_API_KEY`. An alias such as `example-team` uses `FILLOUT_EXAMPLE_TEAM_API_KEY`.
+Use the account alias configured through [Setup Fillout](../setup-fillout/SKILL.md).
 
 From the Agent Hands root, run:
 

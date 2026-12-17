@@ -1,6 +1,6 @@
 ---
 name: use-zoho-books
-description: "Read Zoho Books banking and accounting records, compare UFCU exports, and preview and apply approved bookkeeping changes."
+description: "Read Zoho Books banking and accounting records, compare Plaid or UFCU activity, and preview and apply approved bookkeeping changes."
 ---
 
 # Use Zoho Books
@@ -31,6 +31,17 @@ uv run --project setup-credentials --locked python -B use-zoho-books/scripts/zoh
 The command reads all Zoho register pages for the period. It reports likely one-to-one matches by posting date and signed amount, rows without a match, and possible duplicates or nearby posting dates to review. Conflicting bank references and excluded Zoho entries require review. Check the Zoho account selection manually when `account_suffix_verified_in_zoho` is false. A blank `statement_balance_difference` (`null` in JSON) means you did not supply balances. A zero difference means the export ties to the supplied balances.
 
 `import_preview` contains candidate bank-only rows when there are no unresolved matches or statement balance differences and the rows fit one import. Check the names, dates, direction, amount, and complete export period before extracting that object to a private file and passing it to the existing `import-statement` preview. `reconcile-ufcu` only reads Zoho. Keep the export and report private. [UFCU export instructions](https://ufcu.org/resources/faqs/digital-banking/detail/how-do-i-download-my-transaction-history)
+
+## Compare Plaid transactions
+Use a connection from [Setup Plaid](../setup-plaid/SKILL.md). Select the Zoho bank account ID with `accounts` and the Plaid Item and bank account IDs with [Use Plaid](../use-plaid/SKILL.md). Check the target account name manually when Zoho has no bank number on file.
+
+```sh
+uv run --project setup-credentials --locked python -B use-zoho-books/scripts/zoho_books.py example \
+  reconcile-plaid 123456789 --plaid-item ITEM_ID --plaid-account ACCOUNT_ID \
+  --account-last-four 1234 --start 2026-01-01 --end 2026-01-31
+```
+
+This read-only comparison uses posted USD activity from one depository account. It reports likely matches, items to review, and any bank-only rows that qualify for a candidate import payload. `pending_skipped` counts pending Plaid rows omitted in the selected account. Supply `--opening-balance` and `--closing-balance` together to verify activity against an independent statement. Plaid data can lag the bank. Review the report and pass an approved candidate through the separate `import-statement` preview before considering a ledger write.
 
 ## Bookkeeping writes
 Use a profile set up with the bookkeeping scopes. From the same CLI, select one command and pass a bounded JSON input with `--from-file`. Run a preview first and review the exact organization, bank or journal target, source period, amounts, and financial effect. For a transaction operation, identify the original bank line with the bank account, transaction ID and statement date.
