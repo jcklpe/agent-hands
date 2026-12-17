@@ -25,6 +25,8 @@ For compact planning output, add `--compact --start-at INSTANT --tz IANA_ZONE`. 
 `calendar export-data ALIAS --from INSTANT --to INSTANT --output FILE [--calendar ID]` exports one complete schema-versioned JSON bundle in an existing directory. Bounds require explicit UTC offsets or `Z`; `--to` is exclusive, unlike the date-only Markdown export. It uses the same complete paging and failure-preservation controls. The bundle includes provider/source identity and the fetched window. No Microsoft account is discovered or loaded. Pass the bundle to `render-calendar-agenda` with the full expected source list; private workflows choose the calendars, windows, and destinations.
 
 ## Create and update
+Immediately before creating an invitation, read the proposed time window on the relevant calendar and check overlapping events for matching purpose and participants. If the meeting already exists, report which invitation covers it. If a plausible match is ambiguous, resolve it before creating another invite.
+
 ```sh
 bash scripts/calendar create-event example --title 'Example meeting' --start 2030-01-02T09:00 --tz Etc/UTC --attendee person@example.com --meet
 bash scripts/calendar update-event example --event EVENT_ID --location 'Example room'
