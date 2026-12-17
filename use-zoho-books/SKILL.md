@@ -22,6 +22,8 @@ Chart of accounts and journals require a Finance or bookkeeping grant. Each comm
 ## Compare a UFCU export
 Select the UFCU bank account ID from `accounts`. Download the **Spreadsheet** CSV for that same account and exact date range in UFCU Online Banking. Supply the last four digits of the expected bank account from your bank records. Use `--opening-balance` and `--closing-balance` together to check the CSV's net activity against the balances immediately before and at the end of that period. Leave both off if you only have the transaction export.
 
+The [UFCU download command](../use-ufcu/SKILL.md) can fetch the same CSV from an authenticated UFCU browser profile.
+
 ```sh
 uv run --project setup-credentials --locked python -B use-zoho-books/scripts/zoho_books.py example reconcile-ufcu 123456789 --csv /private/transactions.csv --account-last-four 1234 --start 2026-01-01 --end 2026-01-31 --opening-balance 1234.56 --closing-balance 1287.65
 ```
