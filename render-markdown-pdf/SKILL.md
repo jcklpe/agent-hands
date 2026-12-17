@@ -60,6 +60,8 @@ p { font-size: 12pt; line-height: 1.5; }
 Keep prose unchanged when adding rendering markup. If the Markdown has no explicit role markers, add those markers in a rendering-only transformation tied to identified blocks; do not use a global formatting heuristic. Inspect the generated HTML to confirm that each class applies only to its intended content.
 
 ## Export and verify
+When asked to render an existing document, open the named source and use its full contents unless the user requested an excerpt or revision. Preserve its provenance and qualifications in the output. If the named source is unavailable, report that before substituting a different source or producing a summary.
+
 Existing output is refused unless `--force` is explicit. Successful rendering publishes a complete PDF atomically; conversion, resource, and rendering errors leave the previous destination untouched. Temporary output is private and removed on failure. Files publish with owner-only permissions. Output may not replace the input/theme or follow a destination symlink. CSS warnings can be nonfatal; actual renderer errors fail the export.
 
 Inspect the resulting PDF, not just the exit code. Check extracted text and metadata with `pdftotext`/`pdfinfo`, render every page with `pdftoppm -png`, and inspect every page at a readable scale for typography, clipping, missing glyphs, awkward breaks, and table/code overflow. Contact sheets help navigation but do not establish readable-size inspection. Confirm that ordinary body paragraphs retain the baseline font size and spacing even when they contain italic titles, bold text, or links. Check captions and their figures together.
